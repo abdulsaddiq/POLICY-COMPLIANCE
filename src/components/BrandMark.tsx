@@ -1,8 +1,8 @@
 import React from 'react';
 
 /**
- * PolicyGuard emblem: folded paper document framed inside a quiet shield
- * with a warm terracotta corner fold and verification mark.
+ * PolicyGuard emblem: folded document framed inside a refined shield
+ * with a brushed silver-blue corner fold and verification mark.
  */
 export function BrandMark({
   size = 28,
@@ -31,10 +31,10 @@ export function BrandMark({
         strokeLinejoin="round"
         className={animated ? 'pg-draw-stroke' : undefined}
       />
-      {/* Terracotta corner fold */}
+      {/* Corner fold */}
       <path
         d="M19.5 5.25V10.25H24.5"
-        stroke="var(--pg-accent)"
+        stroke="var(--pg-primary)"
         strokeWidth="1.75"
         strokeLinejoin="round"
         className={animated ? 'pg-draw-stroke' : undefined}
@@ -42,8 +42,8 @@ export function BrandMark({
       {/* Verification check */}
       <path
         d="M11.75 16.9L14.75 19.9L20.5 13.75"
-        stroke="var(--pg-accent)"
-        strokeWidth="2.15"
+        stroke="var(--pg-primary)"
+        strokeWidth="2.1"
         strokeLinecap="round"
         strokeLinejoin="round"
         className={animated ? 'pg-draw-check' : undefined}

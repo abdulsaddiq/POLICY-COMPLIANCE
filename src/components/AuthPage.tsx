@@ -22,7 +22,7 @@ import {
 } from 'lucide-react';
 import { api } from '../api/client';
 import { BrandMark } from './BrandMark';
-import { ThemeSwitch, type ResolvedTheme } from './ThemeSwitch';
+import { SilverMistBackdrop } from './SilverMistBackdrop';
 import type { AuthUser, OtpChannel, OtpChallengeResponse } from '../types';
 
 type AuthMode = 'login' | 'signup' | 'forgot';
@@ -237,13 +237,9 @@ function PreviewCodeNotice({
 
 export function AuthPage({
   hasUsers,
-  theme,
-  onToggleTheme,
   onAuthenticated,
 }: {
   hasUsers: boolean;
-  theme: ResolvedTheme;
-  onToggleTheme: () => void;
   onAuthenticated: (user: AuthUser, isNewAccount: boolean) => void;
 }) {
   const [mode, setMode] = useState<AuthMode>(() => (hasUsers ? 'login' : 'signup'));
@@ -605,7 +601,7 @@ export function AuthPage({
 
   return (
     <div className="relative min-h-dvh w-full flex flex-col text-[var(--pg-text-primary)] overflow-x-clip">
-      <div className="pg-paper-canvas" aria-hidden="true" />
+      <SilverMistBackdrop />
 
       {/* Minimal Floating Top Bar */}
       <header className="relative z-20 px-4 sm:px-8 pt-4 sm:pt-6 flex items-center justify-between max-w-[1220px] w-full mx-auto">
@@ -615,8 +611,6 @@ export function AuthPage({
             PolicyGuard
           </span>
         </div>
-
-        <ThemeSwitch theme={theme} onToggle={onToggleTheme} />
       </header>
 
       {/* Main Split Editorial Auth Layout */}

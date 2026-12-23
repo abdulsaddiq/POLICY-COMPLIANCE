@@ -281,7 +281,7 @@ export function EvaluationPage({
                     <Bar
                       dataKey="BeforeRerank"
                       name="Before Rerank"
-                      fill="#C8553D"
+                      fill="#AFC7EE"
                       radius={[4, 4, 0, 0]}
                     />
                     <Bar

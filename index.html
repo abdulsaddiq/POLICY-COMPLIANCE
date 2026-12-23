@@ -1,14 +1,14 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" class="dark" data-theme="dark">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-    <title>PolicyGuard — Am I allowed to do this?</title>
+    <title>PolicyGuard — AI Policy Compliance Assistant</title>
     <meta
       name="description"
       content="Check proposals, job policies, and college rules in seconds with clear answers, exact page quotes, and viewable policy PDFs."
     />
-    <meta property="og:title" content="PolicyGuard — Am I allowed to do this?" />
+    <meta property="og:title" content="PolicyGuard — AI Policy Compliance Assistant" />
     <meta
       property="og:description"
       content="Check proposals, job policies, and college rules in seconds with exact page quotes and viewable PDFs."
@@ -18,25 +18,18 @@
     <link
       rel="icon"
       type="image/svg+xml"
-      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%231E1916'/%3E%3Cpath d='M8.5 5.5H19L23.5 10V20.2C23.5 23.4 20.3 25.8 16 27.2C11.7 25.8 8.5 23.4 8.5 20.2V5.5Z' fill='none' stroke='%23FAF7F2' stroke-width='1.75' stroke-linejoin='round'/%3E%3Cpath d='M19 5.5V10H23.5' fill='none' stroke='%23E67B60' stroke-width='1.6' stroke-linejoin='round'/%3E%3Cpath d='M12.2 16.5L14.9 19.2L20 13.8' fill='none' stroke='%23E67B60' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23292D35'/%3E%3Cpath d='M8.5 5.5H19L23.5 10V20.2C23.5 23.4 20.3 25.8 16 27.2C11.7 25.8 8.5 23.4 8.5 20.2V5.5Z' fill='none' stroke='%23F0F1F4' stroke-width='1.75' stroke-linejoin='round'/%3E%3Cpath d='M19 5.5V10H23.5' fill='none' stroke='%23AFC7EE' stroke-width='1.6' stroke-linejoin='round'/%3E%3Cpath d='M12.2 16.5L14.9 19.2L20 13.8' fill='none' stroke='%23AFC7EE' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"
     />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
-      href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,600;9..144,700&family=IBM+Plex+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap"
+      href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400;0,9..40,500;0,9..40,600;0,9..40,700;1,9..40,400&family=IBM+Plex+Mono:wght@400;500;600&display=swap"
       rel="stylesheet"
     />
     <script>
       (function () {
-        try {
-          var saved = localStorage.getItem('pg_theme_mode');
-          var mode = saved === 'dark' || saved === 'light' ? saved : null;
-          var prefersDark =
-            window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
-          var isDark = mode ? mode === 'dark' : prefersDark;
-          document.documentElement.classList.toggle('dark', isDark);
-          document.documentElement.dataset.theme = isDark ? 'dark' : 'light';
-        } catch (e) {}
+        document.documentElement.classList.add('dark');
+        document.documentElement.dataset.theme = 'dark';
       })();
     </script>
   </head>

@@ -115,7 +115,7 @@ export function DocumentationPage({
               >
                 <defs>
                   <marker id="pgArrow" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto">
-                    <path d="M0,0 L8,4 L0,8 Z" fill="#C8553D" />
+                    <path d="M0,0 L8,4 L0,8 Z" fill="#AFC7EE" />
                   </marker>
                 </defs>
                 {/* Ingestion Row */}

@@ -270,10 +270,10 @@ export function PolicyLibraryPage({
       {/* Header */}
       <header className="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-4">
         <div className="space-y-2">
-          <h1 className="font-display text-[34px] sm:text-[42px] font-semibold leading-[1.08] tracking-[-0.025em] text-[var(--pg-text-primary)]">
+          <h1 className="font-display text-[32px] sm:text-[40px] font-semibold leading-[1.08] tracking-[-0.025em] text-[var(--pg-text-primary)]">
             Policies
           </h1>
-          <p className="text-[15.5px] sm:text-[16.5px] text-[var(--pg-text-secondary)] max-w-xl">
+          <p className="text-[15.5px] text-[var(--pg-text-secondary)] max-w-xl">
             Click any policy card to read the full PDF or Reader View. Filter across corporate, jobs, and college handbooks.
           </p>
         </div>
@@ -387,10 +387,10 @@ export function PolicyLibraryPage({
                   role="tab"
                   aria-selected={active}
                   onClick={() => setActiveDomain(tab.id)}
-                  className={`pg-chip pg-tap-ring inline-flex items-center gap-2 rounded-xl px-3.5 py-2 text-[13.5px] font-semibold cursor-pointer whitespace-nowrap ${
+                  className={`pg-chip pg-tap-ring inline-flex items-center gap-2 rounded-[12px] px-3.5 py-2 text-[13.5px] font-medium cursor-pointer whitespace-nowrap ${
                     active
-                      ? 'pg-btn-primary'
-                      : 'pg-glass text-[var(--pg-text-secondary)] hover:text-[var(--pg-text-primary)] hover:border-[var(--pg-accent)]/45'
+                      ? 'pg-glass-active text-[var(--pg-text-primary)] font-semibold'
+                      : 'pg-glass text-[var(--pg-text-secondary)] hover:text-[var(--pg-text-primary)] hover:border-[var(--pg-border-strong)]'
                   }`}
                 >
                   <span>{tab.label}</span>
@@ -398,9 +398,9 @@ export function PolicyLibraryPage({
                     className="rounded-md px-1.5 py-0.5 font-mono text-[11px] leading-none tabular-nums"
                     style={{
                       backgroundColor: active
-                        ? 'rgba(255, 255, 255, 0.22)'
-                        : 'color-mix(in srgb, var(--pg-text-primary) 8%, transparent)',
-                      color: active ? '#FFF9F4' : 'var(--pg-text-muted)',
+                        ? 'rgba(226, 231, 240, 0.22)'
+                        : 'rgba(210, 215, 225, 0.12)',
+                      color: active ? '#F0F1F4' : 'var(--pg-text-secondary)',
                     }}
                   >
                     {count}
@@ -619,12 +619,10 @@ export function PolicyLibraryPage({
                 </div>
 
                 <div className="pt-3 border-t border-[var(--pg-divider)] flex items-center justify-between gap-2 text-[12.5px]">
-                  <span className="text-[var(--pg-text-muted)] truncate">
+                  <span className="text-[var(--pg-text-muted)] tabular-nums truncate">
                     {doc.pageCount} {doc.pageCount === 1 ? 'page' : 'pages'} · {formatDate(doc.updatedAt)}
                   </span>
-                  <span
-                    className="inline-flex items-center gap-1 font-semibold text-[var(--pg-accent-dark)] group-hover:translate-x-0.5 transition-transform shrink-0"
-                  >
+                  <span className="inline-flex items-center gap-1 font-medium text-[var(--pg-primary)] group-hover:translate-x-0.5 transition-transform shrink-0">
                     <Eye className="h-3.5 w-3.5" aria-hidden="true" />
                     <span>View PDF</span>
                   </span>
@@ -642,7 +640,7 @@ export function PolicyLibraryPage({
           aria-modal="true"
           aria-labelledby="delete-policy-title"
           onClick={closeDeleteDialog}
-          className="fixed inset-0 z-[70] flex items-center justify-center bg-[#18120E]/55 backdrop-blur-xs p-4"
+          className="fixed inset-0 z-[70] flex items-center justify-center bg-[#181B21]/60 backdrop-blur-xs p-4"
         >
           <div
             onClick={(e) => e.stopPropagation()}
@@ -675,7 +673,7 @@ export function PolicyLibraryPage({
               <button
                 type="button"
                 onClick={() => void handleConfirmDelete()}
-                className="pg-btn rounded-xl bg-[#B03535] hover:bg-[#942B2B] px-4 py-2.5 min-h-[42px] text-[14px] font-semibold text-white cursor-pointer"
+                className="pg-btn rounded-xl bg-[#C85C66] hover:bg-[#B24D57] px-4 py-2.5 min-h-[42px] text-[14px] font-semibold text-white cursor-pointer"
               >
                 Delete policy
               </button>

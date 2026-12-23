@@ -119,17 +119,17 @@ export function AccountModal({
       aria-modal="true"
       aria-labelledby="account-modal-title"
       onClick={onClose}
-      className="fixed inset-0 z-[80] flex items-center justify-center bg-[#18120E]/55 backdrop-blur-xs p-4"
+      className="fixed inset-0 z-[80] flex items-center justify-center bg-[#181B21]/60 backdrop-blur-xs p-4"
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="pg-glass-modal pg-animate-modal w-full max-w-[490px] rounded-[24px] overflow-hidden"
+        className="pg-glass-modal pg-animate-modal w-full max-w-[490px] rounded-[20px] overflow-hidden"
       >
         <div
           aria-hidden="true"
           className="h-1 w-full"
           style={{
-            background: 'linear-gradient(90deg, var(--pg-accent) 0%, var(--pg-primary) 100%)',
+            background: 'linear-gradient(90deg, var(--pg-primary) 0%, var(--pg-accent) 100%)',
           }}
         />
 
@@ -138,9 +138,9 @@ export function AccountModal({
           <div className="flex items-start justify-between gap-3">
             <div className="flex items-center gap-3.5 min-w-0">
               <div
-                className="flex h-12 w-12 items-center justify-center rounded-2xl text-[16px] font-semibold text-white shrink-0 shadow-sm"
+                className="flex h-12 w-12 items-center justify-center rounded-2xl text-[16px] font-semibold text-[#F0F1F4] shrink-0 border border-[rgba(226,231,240,0.34)]"
                 style={{
-                  background: 'linear-gradient(135deg, var(--pg-accent) 0%, var(--pg-primary) 100%)',
+                  background: 'rgba(210, 215, 225, 0.18)',
                 }}
               >
                 {initials || 'PG'}

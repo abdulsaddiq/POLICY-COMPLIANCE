@@ -1,12 +1,22 @@
-import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { Clock, FileText, Loader2, LogOut, ShieldCheck, UserCog } from 'lucide-react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  ChevronDown,
+  Clock,
+  FileText,
+  Home,
+  Loader2,
+  LogOut,
+  Settings,
+  ShieldCheck,
+  UserCog,
+} from 'lucide-react';
 import { api, setUnauthorizedHandler } from './api/client';
 import { AccountModal } from './components/AccountModal';
 import { AuthPage } from './components/AuthPage';
 import { BrandMark } from './components/BrandMark';
 import { OpeningSequence } from './components/OpeningSequence';
 import { PdfViewerModal } from './components/PdfViewerModal';
-import { ThemeSwitch, type ResolvedTheme } from './components/ThemeSwitch';
+import { SilverMistBackdrop } from './components/SilverMistBackdrop';
 import { ToastStack, type ToastItem } from './components/Toast';
 import { ComplianceCheckPage } from './pages/ComplianceCheckPage';
 import { DocumentationPage } from './pages/DocumentationPage';
@@ -14,17 +24,25 @@ import { EvaluationPage } from './pages/EvaluationPage';
 import { HistoryPage } from './pages/HistoryPage';
 import { PolicyLibraryPage } from './pages/PolicyLibraryPage';
 import { RagPipelinePage } from './pages/RagPipelinePage';
-import type { AuthUser, OverviewResponse, PageId, PipelineTrace, PolicyDocument } from './types';
+import silvermistBackdrop from './assets/images/silvermist_backdrop_1798053846051.jpg';
+import type {
+  AssessmentRecord,
+  AuthUser,
+  OverviewResponse,
+  PageId,
+  PipelineTrace,
+  PolicyDocument,
+} from './types';
 
 interface PrimaryNavItem {
   id: 'compliance_check' | 'policy_library' | 'history';
   path: string;
   label: string;
-  Icon: typeof ShieldCheck;
+  Icon: typeof Home;
 }
 
 const PRIMARY_NAV: PrimaryNavItem[] = [
-  { id: 'compliance_check', path: '/', label: 'Check', Icon: ShieldCheck },
+  { id: 'compliance_check', path: '/', label: 'Check', Icon: Home },
   { id: 'policy_library', path: '/policies', label: 'Policies', Icon: FileText },
   { id: 'history', path: '/history', label: 'History', Icon: Clock },
 ];
@@ -48,39 +66,13 @@ function pageFromPathname(pathname: string): PageId {
   return 'compliance_check';
 }
 
-function getSystemTheme(): ResolvedTheme {
-  if (typeof window === 'undefined') return 'light';
-  return window.matchMedia?.('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
-}
-
-function readStoredThemePreference(): ResolvedTheme | null {
-  if (typeof window === 'undefined') return null;
-  try {
-    const saved = localStorage.getItem('pg_theme_mode');
-    if (saved === 'light' || saved === 'dark') return saved;
-  } catch {
-    // Ignore storage errors
-  }
-  return null;
-}
-
-function applyResolvedTheme(theme: ResolvedTheme) {
-  if (typeof window === 'undefined') return;
-  const isDark = theme === 'dark';
-  document.documentElement.classList.toggle('dark', isDark);
-  document.documentElement.dataset.theme = theme;
-}
-
 export default function App() {
   const [activePage, setActivePage] = useState<PageId>(() =>
     pageFromPathname(window.location.pathname)
   );
   const [overview, setOverview] = useState<OverviewResponse | null>(null);
+  const [recentAssessments, setRecentAssessments] = useState<AssessmentRecord[]>([]);
   const [lastTrace, setLastTrace] = useState<PipelineTrace | null>(null);
-  const [explicitTheme, setExplicitTheme] = useState<ResolvedTheme | null>(
-    readStoredThemePreference
-  );
-  const [systemTheme, setSystemTheme] = useState<ResolvedTheme>(getSystemTheme);
   const [toasts, setToasts] = useState<ToastItem[]>([]);
   const [viewerTarget, setViewerTarget] = useState<{
     doc: PolicyDocument;
@@ -93,84 +85,21 @@ export default function App() {
   const [hasUsers, setHasUsers] = useState<boolean>(true);
   const [authLoading, setAuthLoading] = useState<boolean>(true);
   const [accountMenuOpen, setAccountMenuOpen] = useState<boolean>(false);
+  const [sidebarMenuOpen, setSidebarMenuOpen] = useState<boolean>(false);
   const [accountModalOpen, setAccountModalOpen] = useState<boolean>(false);
   const accountMenuRef = useRef<HTMLDivElement | null>(null);
-
-  const resolvedTheme: ResolvedTheme = explicitTheme ?? systemTheme;
-
-  const desktopNavRef = useRef<HTMLDivElement | null>(null);
-  const desktopTabRefs = useRef<Record<string, HTMLButtonElement | null>>({});
-  const [desktopPill, setDesktopPill] = useState<{ left: number; width: number; ready: boolean }>({
-    left: 0,
-    width: 0,
-    ready: false,
-  });
-
-  const mobileNavRef = useRef<HTMLDivElement | null>(null);
-  const mobileTabRefs = useRef<Record<string, HTMLButtonElement | null>>({});
-  const [mobilePill, setMobilePill] = useState<{ left: number; width: number; ready: boolean }>({
-    left: 0,
-    width: 0,
-    ready: false,
-  });
+  const sidebarMenuRef = useRef<HTMLDivElement | null>(null);
 
   const isPrimaryPage =
     activePage === 'compliance_check' ||
     activePage === 'policy_library' ||
     activePage === 'history';
 
-  const measureIndicators = useCallback(() => {
-    if (!isPrimaryPage) {
-      setDesktopPill((p) => ({ ...p, ready: false }));
-      setMobilePill((p) => ({ ...p, ready: false }));
-      return;
-    }
-
-    const desktopBtn = desktopTabRefs.current[activePage];
-    const desktopWrap = desktopNavRef.current;
-    if (desktopBtn && desktopWrap) {
-      const wrapRect = desktopWrap.getBoundingClientRect();
-      const btnRect = desktopBtn.getBoundingClientRect();
-      if (btnRect.width > 0) {
-        setDesktopPill({
-          left: btnRect.left - wrapRect.left,
-          width: btnRect.width,
-          ready: true,
-        });
-      }
-    }
-
-    const mobileBtn = mobileTabRefs.current[activePage];
-    const mobileWrap = mobileNavRef.current;
-    if (mobileBtn && mobileWrap) {
-      const wrapRect = mobileWrap.getBoundingClientRect();
-      const btnRect = mobileBtn.getBoundingClientRect();
-      if (btnRect.width > 0) {
-        setMobilePill({
-          left: btnRect.left - wrapRect.left,
-          width: btnRect.width,
-          ready: true,
-        });
-      }
-    }
-  }, [activePage, isPrimaryPage]);
-
-  useLayoutEffect(() => {
-    measureIndicators();
-  }, [measureIndicators]);
-
+  // Ensure SilverMist charcoal-silver theme is always active on documentElement
   useEffect(() => {
-    const onResize = () => measureIndicators();
-    window.addEventListener('resize', onResize);
-    let active = true;
-    document.fonts?.ready.then(() => {
-      if (active) measureIndicators();
-    });
-    return () => {
-      active = false;
-      window.removeEventListener('resize', onResize);
-    };
-  }, [measureIndicators]);
+    document.documentElement.classList.add('dark');
+    document.documentElement.dataset.theme = 'dark';
+  }, []);
 
   const pushToast = useCallback((tone: ToastItem['tone'], message: string) => {
     const id = `t_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
@@ -185,41 +114,19 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    const media = window.matchMedia?.('(prefers-color-scheme: dark)');
-    if (!media) return;
-    const onChange = (e: MediaQueryListEvent) => {
-      setSystemTheme(e.matches ? 'dark' : 'light');
-    };
-    media.addEventListener('change', onChange);
-    return () => media.removeEventListener('change', onChange);
-  }, []);
-
-  useEffect(() => {
-    applyResolvedTheme(resolvedTheme);
-  }, [resolvedTheme]);
-
-  const handleToggleTheme = useCallback(() => {
-    const next: ResolvedTheme = resolvedTheme === 'dark' ? 'light' : 'dark';
-    setExplicitTheme(next);
-    applyResolvedTheme(next);
-    try {
-      localStorage.setItem('pg_theme_mode', next);
-    } catch {
-      // Ignore storage errors
-    }
-    pushToast('info', next === 'dark' ? 'Warm Espresso theme active' : 'Paper & Ink theme active');
-  }, [resolvedTheme, pushToast]);
-
-  useEffect(() => {
     const onPopState = () => setActivePage(pageFromPathname(window.location.pathname));
     window.addEventListener('popstate', onPopState);
     return () => window.removeEventListener('popstate', onPopState);
   }, []);
 
-  const refreshOverview = useCallback(async () => {
+  const refreshWorkspaceData = useCallback(async () => {
     try {
-      const data = await api.getOverview();
-      setOverview(data);
+      const [ovData, histData] = await Promise.all([
+        api.getOverview(),
+        api.listHistory({}),
+      ]);
+      setOverview(ovData);
+      setRecentAssessments(histData.assessments);
     } catch {
       // Keep UI interactive even if backend is temporarily unreachable
     }
@@ -257,23 +164,32 @@ export default function App() {
         return null;
       });
       setOverview(null);
+      setRecentAssessments([]);
       setViewerTarget(null);
       setAccountMenuOpen(false);
+      setSidebarMenuOpen(false);
       setAccountModalOpen(false);
     });
     return () => setUnauthorizedHandler(null);
   }, [pushToast]);
 
-  // Close account dropdown on outside click / Escape
+  // Close menus on outside click / Escape
   useEffect(() => {
-    if (!accountMenuOpen) return;
+    if (!accountMenuOpen && !sidebarMenuOpen) return;
     const onPointer = (e: MouseEvent) => {
-      if (accountMenuRef.current && !accountMenuRef.current.contains(e.target as Node)) {
+      const target = e.target as Node;
+      if (accountMenuRef.current && !accountMenuRef.current.contains(target)) {
         setAccountMenuOpen(false);
+      }
+      if (sidebarMenuRef.current && !sidebarMenuRef.current.contains(target)) {
+        setSidebarMenuOpen(false);
       }
     };
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setAccountMenuOpen(false);
+      if (e.key === 'Escape') {
+        setAccountMenuOpen(false);
+        setSidebarMenuOpen(false);
+      }
     };
     document.addEventListener('mousedown', onPointer);
     document.addEventListener('keydown', onKey);
@@ -281,18 +197,18 @@ export default function App() {
       document.removeEventListener('mousedown', onPointer);
       document.removeEventListener('keydown', onKey);
     };
-  }, [accountMenuOpen]);
+  }, [accountMenuOpen, sidebarMenuOpen]);
 
   useEffect(() => {
     if (!currentUser) return;
-    void refreshOverview();
-  }, [currentUser, refreshOverview]);
+    void refreshWorkspaceData();
+  }, [currentUser, refreshWorkspaceData]);
 
   useEffect(() => {
     if (!currentUser || !overview?.isSeeding) return;
-    const t = window.setInterval(() => void refreshOverview(), 1500);
+    const t = window.setInterval(() => void refreshWorkspaceData(), 1500);
     return () => window.clearInterval(t);
-  }, [currentUser, overview?.isSeeding, refreshOverview]);
+  }, [currentUser, overview?.isSeeding, refreshWorkspaceData]);
 
   const handleAuthenticated = useCallback(
     (user: AuthUser, isNewAccount: boolean) => {
@@ -306,9 +222,11 @@ export default function App() {
 
   const handleLogout = useCallback(async () => {
     setAccountMenuOpen(false);
+    setSidebarMenuOpen(false);
     await api.logout();
     setCurrentUser(null);
     setOverview(null);
+    setRecentAssessments([]);
     setLastTrace(null);
     setViewerTarget(null);
     setPrefillProposal('');
@@ -360,20 +278,14 @@ export default function App() {
     [handleNavigate]
   );
 
-  const mainMaxWidth = isPrimaryPage
-    ? activePage === 'compliance_check'
-      ? 'max-w-[920px]'
-      : 'max-w-[1120px]'
-    : 'max-w-[1220px]';
-
   if (authLoading) {
     return (
       <div className="relative min-h-dvh flex items-center justify-center text-[var(--pg-text-primary)]">
-        <div className="pg-paper-canvas" aria-hidden="true" />
-        <div className="pg-glass-panel relative z-10 rounded-3xl px-8 py-7 flex flex-col items-center gap-3.5">
+        <SilverMistBackdrop />
+        <div className="pg-glass-panel relative z-10 rounded-[20px] px-8 py-7 flex flex-col items-center gap-3.5">
           <BrandMark size={38} className="text-[var(--pg-text-primary)]" />
           <div className="flex items-center gap-2 text-[14px] font-medium text-[var(--pg-text-secondary)]">
-            <Loader2 className="h-4 w-4 animate-spin text-[var(--pg-accent)]" aria-hidden="true" />
+            <Loader2 className="h-4 w-4 animate-spin text-[var(--pg-primary)]" aria-hidden="true" />
             <span>Opening PolicyGuard…</span>
           </div>
         </div>
@@ -386,8 +298,6 @@ export default function App() {
       <>
         <AuthPage
           hasUsers={hasUsers}
-          theme={resolvedTheme}
-          onToggleTheme={handleToggleTheme}
           onAuthenticated={handleAuthenticated}
         />
         <ToastStack toasts={toasts} onDismiss={dismissToast} />
@@ -395,134 +305,238 @@ export default function App() {
     );
   }
 
-  const userInitials = currentUser.fullName
-    .split(/\s+/)
-    .filter(Boolean)
-    .slice(0, 2)
-    .map((part) => part[0]?.toUpperCase() ?? '')
-    .join('') || 'PG';
+  const userInitials =
+    currentUser.fullName
+      .split(/\s+/)
+      .filter(Boolean)
+      .slice(0, 2)
+      .map((part) => part[0]?.toUpperCase() ?? '')
+      .join('') || 'PG';
   const userFirstName = currentUser.fullName.split(/\s+/)[0] || currentUser.fullName;
 
+  const mainContainerClass = isPrimaryPage
+    ? 'max-w-[1220px]'
+    : 'max-w-[1260px]';
+
   return (
-    <div className="relative min-h-dvh flex flex-col text-[var(--pg-text-primary)] overflow-x-clip">
+    <div className="relative min-h-dvh flex text-[var(--pg-text-primary)] overflow-x-clip">
       <OpeningSequence />
+      <SilverMistBackdrop />
 
-      {/* Warm sunlit organic wash + delicate paper dot canvas */}
-      <div className="pg-paper-canvas" aria-hidden="true" />
-
-      {/* Desktop Floating Paper Navigation Bar */}
-      <header className="sticky top-0 z-40 px-4 sm:px-6 pt-3 sm:pt-4 pointer-events-none">
-        <div className="pg-glass-nav pointer-events-auto mx-auto max-w-[1120px] h-14 sm:h-[62px] rounded-2xl px-3.5 sm:px-5 flex items-center justify-between gap-4">
-          {/* Brand Zone */}
+      {/* DESKTOP FROSTED-GLASS SIDEBAR */}
+      <aside
+        aria-label="Workspace navigation"
+        className="pg-glass-sidebar hidden lg:flex lg:flex-col lg:justify-between lg:w-[236px] xl:w-[248px] shrink-0 sticky top-0 h-dvh z-30 px-4 py-6"
+      >
+        <div className="space-y-8">
+          {/* Brand Lockup */}
           <button
             type="button"
             onClick={() => handleNavigate('compliance_check')}
             aria-label="PolicyGuard home"
-            className="pg-btn group flex items-center gap-2.5 shrink-0 rounded-xl py-1 px-1.5 cursor-pointer whitespace-nowrap"
+            className="flex items-center gap-2.5 px-2.5 py-1 rounded-xl text-left cursor-pointer whitespace-nowrap hover:opacity-90 transition-opacity"
           >
-            <BrandMark
-              size={28}
-              className="text-[var(--pg-text-primary)] transition-transform duration-240 group-hover:rotate-[-4deg] group-hover:scale-105"
-            />
-            <span className="font-display text-[18px] sm:text-[19px] font-semibold tracking-[-0.015em] text-[var(--pg-text-primary)]">
+            <BrandMark size={30} className="text-[var(--pg-text-primary)]" />
+            <span className="font-display text-[19px] font-semibold tracking-[-0.02em] text-[var(--pg-text-primary)]">
               PolicyGuard
             </span>
           </button>
 
-          {/* Primary Navigation (strictly 3 items with spring sliding indicator) */}
-          <nav
-            aria-label="Primary navigation"
-            className="hidden md:flex items-center justify-center flex-1"
-          >
-            <div
-              ref={desktopNavRef}
-              className="relative inline-flex items-center gap-1 rounded-xl p-1 bg-[color-mix(in_srgb,var(--pg-text-primary)_5%,transparent)] border border-[var(--pg-border-subtle)] backdrop-blur-md"
-            >
-              {desktopPill.ready && (
-                <span
-                  aria-hidden="true"
-                  className="pointer-events-none absolute top-1 bottom-1 left-0 rounded-lg pg-glass-strong border border-[var(--pg-border-strong)] shadow-xs transition-transform duration-320 will-change-transform"
-                  style={{
-                    width: `${desktopPill.width}px`,
-                    transform: `translate3d(${desktopPill.left}px, 0, 0)`,
-                    transitionTimingFunction: 'var(--ease-spring)',
-                  }}
-                />
-              )}
+          {/* Primary Navigation (Check, Policies, History) */}
+          <nav aria-label="Primary navigation" className="space-y-1.5">
+            {PRIMARY_NAV.map(({ id, label, Icon }) => {
+              const isActive = activePage === id;
+              const badgeCount =
+                id === 'policy_library' && overview && overview.policyCount > 0
+                  ? overview.policyCount
+                  : null;
 
-              {PRIMARY_NAV.map(({ id, label, Icon }) => {
-                const isActive = activePage === id;
-                const badgeCount =
-                  id === 'policy_library' && overview && overview.policyCount > 0
-                    ? overview.policyCount
-                    : null;
-
-                return (
-                  <button
-                    key={id}
-                    ref={(el) => {
-                      desktopTabRefs.current[id] = el;
-                    }}
-                    type="button"
-                    aria-current={isActive ? 'page' : undefined}
-                    onClick={() => handleNavigate(id)}
-                    className={`pg-tap-ring relative z-10 inline-flex items-center gap-2 rounded-lg px-4 py-1.5 text-[14px] font-semibold whitespace-nowrap shrink-0 cursor-pointer transition-colors duration-180 active:scale-[0.95] ${
-                      isActive
-                        ? 'text-[var(--pg-text-primary)]'
-                        : 'text-[var(--pg-text-secondary)] hover:text-[var(--pg-text-primary)]'
-                    }`}
-                  >
+              return (
+                <button
+                  key={id}
+                  type="button"
+                  aria-current={isActive ? 'page' : undefined}
+                  onClick={() => handleNavigate(id)}
+                  className={`pg-btn w-full flex items-center justify-between gap-2.5 rounded-[14px] px-3.5 py-2.5 min-h-[44px] text-[14.5px] font-medium whitespace-nowrap cursor-pointer ${
+                    isActive
+                      ? 'pg-glass-active text-[var(--pg-text-primary)] font-semibold'
+                      : 'text-[var(--pg-text-secondary)] hover:text-[var(--pg-text-primary)] hover:bg-[rgba(210,215,225,0.08)]'
+                  }`}
+                >
+                  <span className="inline-flex items-center gap-3 min-w-0">
                     <Icon
-                      className={`h-4 w-4 shrink-0 transition-colors duration-180 ${
-                        isActive ? 'text-[var(--pg-accent)]' : 'text-[var(--pg-text-muted)]'
+                      className={`h-[18px] w-[18px] shrink-0 ${
+                        isActive ? 'text-[var(--pg-primary)]' : 'text-[var(--pg-silver-soft)]'
                       }`}
                       aria-hidden="true"
                     />
                     <span>{label}</span>
-                    {badgeCount !== null && (
-                      <span
-                        className="rounded-md px-1.5 py-0.5 text-[11px] font-mono leading-none tabular-nums"
-                        style={{
-                          backgroundColor: isActive
-                            ? 'var(--pg-accent-soft)'
-                            : 'var(--pg-border-subtle)',
-                          color: isActive ? 'var(--pg-accent-dark)' : 'var(--pg-text-secondary)',
-                        }}
-                      >
-                        {badgeCount}
-                      </span>
-                    )}
-                  </button>
-                );
-              })}
-            </div>
+                  </span>
+
+                  {badgeCount !== null && (
+                    <span
+                      className="rounded-md px-1.5 py-0.5 text-[11.5px] font-mono leading-none tabular-nums"
+                      style={{
+                        backgroundColor: 'rgba(210, 215, 225, 0.14)',
+                        color: isActive ? '#F0F1F4' : '#B8BDC8',
+                      }}
+                    >
+                      {badgeCount}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
           </nav>
 
-          {/* Theme Toggle & Account Avatar Menu */}
-          <div className="flex items-center justify-end gap-2 shrink-0">
-            <ThemeSwitch theme={resolvedTheme} onToggle={handleToggleTheme} />
+          {/* Subtle SilverMist Brand Card (echoes reference sidebar card) */}
+          <div className="relative overflow-hidden rounded-[18px] border border-[var(--pg-border)] p-4 min-h-[138px] flex flex-col justify-between bg-[rgba(72,77,89,0.34)] shadow-[var(--pg-shadow-glass)]">
+            <img
+              src={silvermistBackdrop}
+              alt=""
+              aria-hidden="true"
+              referrerPolicy="no-referrer"
+              className="pointer-events-none absolute inset-0 w-full h-full object-cover opacity-55 mix-blend-screen"
+            />
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-0 bg-gradient-to-br from-[#292D35]/35 via-transparent to-[#292D35]/70"
+            />
+            <div className="relative z-10 flex items-start gap-2.5">
+              <ShieldCheck
+                className="h-4.5 w-4.5 text-[var(--pg-primary)] shrink-0 mt-0.5"
+                aria-hidden="true"
+              />
+              <p className="text-[13.5px] font-medium leading-[1.45] text-[var(--pg-text-primary)]">
+                Stay compliant.
+                <br />
+                Work smarter.
+              </p>
+            </div>
+            <p className="relative z-10 text-[12px] text-[var(--pg-text-secondary)]">
+              Verified quotes from your policy library.
+            </p>
+          </div>
+        </div>
 
-            <div className="relative" ref={accountMenuRef}>
+        {/* Bottom User Profile & Settings */}
+        <div className="space-y-1.5 pt-4 border-t border-[var(--pg-divider)]" ref={sidebarMenuRef}>
+          <div className="relative">
+            <button
+              type="button"
+              aria-haspopup="menu"
+              aria-expanded={sidebarMenuOpen}
+              onClick={() => setSidebarMenuOpen((v) => !v)}
+              className="w-full flex items-center justify-between gap-2.5 rounded-[12px] px-2 py-2 hover:bg-[rgba(210,215,225,0.08)] transition-colors cursor-pointer"
+            >
+              <span className="flex items-center gap-2.5 min-w-0">
+                <span className="flex h-8.5 w-8.5 items-center justify-center rounded-full bg-[rgba(210,215,225,0.22)] border border-[rgba(226,231,240,0.34)] text-[12px] font-semibold text-[var(--pg-text-primary)] shrink-0">
+                  {userInitials}
+                </span>
+                <span className="text-[13.5px] font-medium text-[var(--pg-text-primary)] truncate">
+                  {currentUser.fullName}
+                </span>
+              </span>
+              <ChevronDown
+                className={`h-3.5 w-3.5 text-[var(--pg-text-muted)] shrink-0 transition-transform duration-160 ${
+                  sidebarMenuOpen ? 'rotate-180' : ''
+                }`}
+                aria-hidden="true"
+              />
+            </button>
+
+            {sidebarMenuOpen && (
+              <div
+                role="menu"
+                className="pg-glass-modal pg-animate-dropdown absolute bottom-[calc(100%+8px)] left-0 right-0 rounded-[14px] p-1.5 z-50"
+              >
+                <div className="px-2.5 py-2 border-b border-[var(--pg-divider)]">
+                  <p className="text-[12px] text-[var(--pg-text-secondary)] truncate">
+                    {currentUser.email || currentUser.phone}
+                  </p>
+                </div>
+                <div className="pt-1 space-y-0.5">
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setSidebarMenuOpen(false);
+                      setAccountModalOpen(true);
+                    }}
+                    className="w-full flex items-center gap-2 rounded-lg px-2.5 py-2 text-[13px] font-medium text-[var(--pg-text-primary)] hover:bg-[rgba(210,215,225,0.10)] cursor-pointer transition-colors"
+                  >
+                    <UserCog className="h-4 w-4 text-[var(--pg-primary)]" aria-hidden="true" />
+                    <span>Manage account</span>
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => void handleLogout()}
+                    className="w-full flex items-center gap-2 rounded-lg px-2.5 py-2 text-[13px] font-medium text-[var(--pg-non-compliant)] hover:bg-[var(--pg-non-compliant-bg)] cursor-pointer transition-colors"
+                  >
+                    <LogOut className="h-4 w-4" aria-hidden="true" />
+                    <span>Sign out</span>
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+
+          <button
+            type="button"
+            onClick={() => setAccountModalOpen(true)}
+            className="w-full flex items-center gap-2.5 rounded-[12px] px-2.5 py-2 text-[13.5px] font-medium text-[var(--pg-text-secondary)] hover:text-[var(--pg-text-primary)] hover:bg-[rgba(210,215,225,0.08)] transition-colors cursor-pointer"
+          >
+            <Settings className="h-4 w-4 text-[var(--pg-silver-soft)]" aria-hidden="true" />
+            <span>Settings</span>
+          </button>
+        </div>
+      </aside>
+
+      {/* RIGHT WORKSPACE COLUMN */}
+      <div className="relative z-10 flex-1 min-w-0 flex flex-col">
+        {/* Mobile Compact Header + Desktop Minimal Account Bar */}
+        <header className="sticky top-0 z-30 px-4 sm:px-6 lg:px-10 pt-3 lg:pt-5 pb-2">
+          <div className={`mx-auto w-full ${mainContainerClass} flex items-center justify-between gap-4`}>
+            {/* Mobile Brand Mark */}
+            <button
+              type="button"
+              onClick={() => handleNavigate('compliance_check')}
+              className="lg:hidden pg-glass-nav inline-flex items-center gap-2 rounded-[14px] px-3 py-2 cursor-pointer whitespace-nowrap"
+            >
+              <BrandMark size={24} className="text-[var(--pg-text-primary)]" />
+              <span className="font-display text-[16px] font-semibold tracking-[-0.015em] text-[var(--pg-text-primary)]">
+                PolicyGuard
+              </span>
+            </button>
+
+            <div className="hidden lg:block" />
+
+            {/* Account Pill Menu */}
+            <div className="relative shrink-0" ref={accountMenuRef}>
               <button
                 type="button"
                 aria-haspopup="menu"
                 aria-expanded={accountMenuOpen}
                 aria-label={`Account menu for ${currentUser.fullName}`}
                 onClick={() => setAccountMenuOpen((open) => !open)}
-                className="pg-btn flex h-9 w-9 sm:h-10 sm:w-10 items-center justify-center rounded-xl text-[13px] font-semibold text-[#FFF9F4] shadow-sm cursor-pointer border border-white/35"
-                style={{
-                  background: 'linear-gradient(155deg, #D96B4F 0%, #B44932 100%)',
-                  boxShadow:
-                    'inset 0 1px 0 rgba(255, 248, 240, 0.45), 0 4px 12px -4px rgba(180, 73, 50, 0.42)',
-                }}
+                className="pg-glass pg-btn inline-flex items-center gap-2 rounded-full pl-1.5 pr-3 py-1.5 cursor-pointer"
               >
-                {userInitials}
+                <span className="flex h-7.5 w-7.5 items-center justify-center rounded-full bg-[rgba(210,215,225,0.22)] border border-[rgba(226,231,240,0.38)] text-[11.5px] font-semibold text-[var(--pg-text-primary)]">
+                  {userInitials}
+                </span>
+                <ChevronDown
+                  className={`h-3.5 w-3.5 text-[var(--pg-text-secondary)] transition-transform duration-160 ${
+                    accountMenuOpen ? 'rotate-180' : ''
+                  }`}
+                  aria-hidden="true"
+                />
               </button>
 
               {accountMenuOpen && (
                 <div
                   role="menu"
-                  className="pg-glass-modal pg-animate-dropdown absolute right-0 mt-2.5 w-64 rounded-2xl p-2 z-50"
+                  className="pg-glass-modal pg-animate-dropdown absolute right-0 mt-2 w-60 rounded-[16px] p-2 z-50"
                 >
                   <div className="px-3 py-2.5 border-b border-[var(--pg-divider)] space-y-0.5">
                     <p className="text-[14px] font-semibold text-[var(--pg-text-primary)] truncate">
@@ -546,7 +560,7 @@ export default function App() {
                         setAccountMenuOpen(false);
                         setAccountModalOpen(true);
                       }}
-                      className="w-full flex items-center gap-2.5 rounded-xl px-3 py-2 text-[13.5px] font-medium text-[var(--pg-text-primary)] hover:bg-[var(--pg-bg-secondary)]/80 cursor-pointer transition-colors"
+                      className="w-full flex items-center gap-2.5 rounded-xl px-3 py-2 text-[13.5px] font-medium text-[var(--pg-text-primary)] hover:bg-[rgba(210,215,225,0.10)] cursor-pointer transition-colors"
                     >
                       <UserCog className="h-4 w-4 text-[var(--pg-primary)]" aria-hidden="true" />
                       <span>Manage account</span>
@@ -566,101 +580,90 @@ export default function App() {
               )}
             </div>
           </div>
-        </div>
-      </header>
+        </header>
 
-      {/* Main Content Area (no z-index trap for fixed modals) */}
-      <main
-        className={`relative flex-1 mx-auto w-full ${mainMaxWidth} px-4 sm:px-6 pt-8 sm:pt-11 pg-main-mobile-pad`}
-      >
-        <div key={activePage} className="pg-animate-page">
-          {activePage === 'compliance_check' && (
-            <ComplianceCheckPage
-              overview={overview}
-              userFirstName={userFirstName}
-              prefillProposal={prefillProposal}
-              onPrefillConsumed={() => setPrefillProposal('')}
-              onNavigate={handleNavigate}
-              onOpenPolicyByName={(name, page) => void handleOpenPdfByCitation(name, page)}
-              onAssessmentSaved={(trace) => {
-                setLastTrace(trace);
-                void refreshOverview();
-              }}
-              onToast={pushToast}
-            />
-          )}
-          {activePage === 'policy_library' && (
-            <PolicyLibraryPage
-              isSeeding={Boolean(overview?.isSeeding)}
-              onChanged={() => void refreshOverview()}
-              onViewPdf={(doc) => handleOpenPdfByDoc(doc, 1)}
-              onAskAbout={handleAskAboutDoc}
-              onToast={pushToast}
-            />
-          )}
-          {activePage === 'history' && (
-            <HistoryPage
-              onNavigate={handleNavigate}
-              onOpenPolicyByName={(name, page) => void handleOpenPdfByCitation(name, page)}
-              onToast={pushToast}
-            />
-          )}
-          {/* Preserved direct-URL technical pages */}
-          {activePage === 'rag_pipeline' && (
-            <RagPipelinePage
-              overview={overview}
-              initialTrace={lastTrace}
-              onTraceUpdated={setLastTrace}
-            />
-          )}
-          {activePage === 'evaluation' && (
-            <EvaluationPage onToast={pushToast} />
-          )}
-          {activePage === 'documentation' && (
-            <DocumentationPage overview={overview} onToast={pushToast} />
-          )}
-        </div>
-      </main>
+        {/* Main Content Viewport */}
+        <main className="flex-1 w-full px-4 sm:px-6 lg:px-10 pt-2 sm:pt-4 pg-main-mobile-pad">
+          <div className={`mx-auto w-full ${mainContainerClass}`}>
+            <div key={activePage} className="pg-animate-page">
+              {activePage === 'compliance_check' && (
+                <ComplianceCheckPage
+                  overview={overview}
+                  recentAssessments={recentAssessments}
+                  userFirstName={userFirstName}
+                  prefillProposal={prefillProposal}
+                  onPrefillConsumed={() => setPrefillProposal('')}
+                  onNavigate={handleNavigate}
+                  onOpenPolicyByName={(name, page) => void handleOpenPdfByCitation(name, page)}
+                  onPoliciesChanged={() => void refreshWorkspaceData()}
+                  onAssessmentSaved={(trace) => {
+                    setLastTrace(trace);
+                    void refreshWorkspaceData();
+                  }}
+                  onToast={pushToast}
+                />
+              )}
+              {activePage === 'policy_library' && (
+                <PolicyLibraryPage
+                  isSeeding={Boolean(overview?.isSeeding)}
+                  onChanged={() => void refreshWorkspaceData()}
+                  onViewPdf={(doc) => handleOpenPdfByDoc(doc, 1)}
+                  onAskAbout={handleAskAboutDoc}
+                  onToast={pushToast}
+                />
+              )}
+              {activePage === 'history' && (
+                <HistoryPage
+                  onNavigate={handleNavigate}
+                  onOpenPolicyByName={(name, page) => void handleOpenPdfByCitation(name, page)}
+                  onToast={pushToast}
+                />
+              )}
+              {/* Preserved direct-URL technical pages */}
+              {activePage === 'rag_pipeline' && (
+                <RagPipelinePage
+                  overview={overview}
+                  initialTrace={lastTrace}
+                  onTraceUpdated={setLastTrace}
+                />
+              )}
+              {activePage === 'evaluation' && (
+                <EvaluationPage onToast={pushToast} />
+              )}
+              {activePage === 'documentation' && (
+                <DocumentationPage overview={overview} onToast={pushToast} />
+              )}
+            </div>
+          </div>
+        </main>
+      </div>
 
       {/* Mobile Floating Bottom Navigation Bar */}
       <nav
         aria-label="Mobile navigation"
-        className="md:hidden fixed bottom-0 inset-x-0 z-40 px-4 pt-2 pg-safe-bottom pointer-events-none"
+        className="lg:hidden fixed bottom-0 inset-x-0 z-40 px-4 pt-2 pg-safe-bottom pointer-events-none"
       >
-        <div
-          ref={mobileNavRef}
-          className="pg-glass-nav pointer-events-auto relative mx-auto max-w-sm rounded-2xl p-1.5 grid grid-cols-3 gap-1"
-        >
-          {mobilePill.ready && (
-            <span
-              aria-hidden="true"
-              className="pointer-events-none absolute top-1.5 bottom-1.5 left-0 rounded-xl bg-[var(--pg-accent-soft)] border border-[var(--pg-accent)]/30 transition-transform duration-300 will-change-transform"
-              style={{
-                width: `${mobilePill.width}px`,
-                transform: `translate3d(${mobilePill.left}px, 0, 0)`,
-                transitionTimingFunction: 'var(--ease-spring)',
-              }}
-            />
-          )}
-
+        <div className="pg-glass-nav pointer-events-auto mx-auto max-w-sm rounded-[18px] p-1.5 grid grid-cols-3 gap-1">
           {PRIMARY_NAV.map(({ id, label, Icon }) => {
             const isActive = activePage === id;
             return (
               <button
                 key={id}
-                ref={(el) => {
-                  mobileTabRefs.current[id] = el;
-                }}
                 type="button"
                 aria-current={isActive ? 'page' : undefined}
                 onClick={() => handleNavigate(id)}
-                className={`pg-tap-ring relative z-10 flex flex-col items-center justify-center gap-1 rounded-xl py-2 min-h-[48px] text-[12px] font-semibold whitespace-nowrap cursor-pointer transition-colors duration-180 active:scale-[0.94] ${
+                className={`flex flex-col items-center justify-center gap-1 rounded-[12px] py-2 min-h-[48px] text-[12px] font-medium whitespace-nowrap cursor-pointer transition-colors ${
                   isActive
-                    ? 'text-[var(--pg-accent-dark)]'
+                    ? 'pg-glass-active text-[var(--pg-text-primary)] font-semibold'
                     : 'text-[var(--pg-text-secondary)]'
                 }`}
               >
-                <Icon className="h-[19px] w-[19px] shrink-0" aria-hidden="true" />
+                <Icon
+                  className={`h-[18px] w-[18px] shrink-0 ${
+                    isActive ? 'text-[var(--pg-primary)]' : 'text-[var(--pg-silver-soft)]'
+                  }`}
+                  aria-hidden="true"
+                />
                 <span>{label}</span>
               </button>
             );

@@ -197,11 +197,11 @@ export function HistoryPage({
     <div className="space-y-7">
       {/* Header */}
       <header className="space-y-2">
-        <h1 className="font-display text-[32px] sm:text-[40px] font-semibold leading-[1.12] tracking-[-0.025em] text-[var(--pg-text-primary)]">
+        <h1 className="font-display text-[32px] sm:text-[40px] font-semibold leading-[1.1] tracking-[-0.025em] text-[var(--pg-text-primary)]">
           History
         </h1>
-        <p className="text-[15.5px] sm:text-[16.5px] text-[var(--pg-text-secondary)]">
-          Review your previous policy checks.
+        <p className="text-[15.5px] text-[var(--pg-text-secondary)]">
+          Review your previous policy checks, citations, and verdicts.
         </p>
       </header>
 
@@ -597,16 +597,13 @@ export function HistoryPage({
                               <button
                                 type="button"
                                 onClick={() => onOpenPolicyByName(cit.document, cit.page)}
-                                className="pg-chip inline-flex items-center gap-1 rounded-lg bg-[var(--pg-accent-soft)] px-2.5 py-1 text-[11.5px] font-semibold text-[var(--pg-accent-dark)] hover:bg-[var(--pg-accent)] hover:text-[var(--pg-accent-fg)] cursor-pointer shrink-0"
+                                className="pg-btn pg-btn-glass inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-[11.5px] font-semibold cursor-pointer shrink-0"
                               >
-                                <Eye className="h-3 w-3" aria-hidden="true" />
+                                <Eye className="h-3 w-3 text-[var(--pg-primary)]" aria-hidden="true" />
                                 <span>Open PDF</span>
                               </button>
                             </figcaption>
-                            <blockquote
-                              style={{ borderColor: 'var(--pg-accent)' }}
-                              className="border-l-2 pl-3.5 text-[13.5px] leading-[1.6]"
-                            >
+                            <blockquote className="rounded-[10px] bg-[rgba(72,77,89,0.34)] border border-[var(--pg-border-subtle)] p-3 text-[13.5px] leading-[1.6]">
                               {snap ? (
                                 <HighlightedQuoteText text={snap.text} quote={cit.exact_quote} />
                               ) : (
