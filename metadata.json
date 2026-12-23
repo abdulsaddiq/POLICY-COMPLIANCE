@@ -1,0 +1,6 @@
+{
+  "name": "PolicyGuard — AI Policy Compliance Assistant",
+  "description": "Evidence-backed policy compliance assessment system using retrieval-augmented generation, persistent PDF indexing, reranking, verified citations, and structured Gemini verdicts.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

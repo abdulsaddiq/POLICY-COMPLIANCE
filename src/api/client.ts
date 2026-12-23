@@ -1,0 +1,177 @@
+import type {
+  AssessmentRecord,
+  ConsistencyReport,
+  EvaluationCase,
+  EvaluationCaseResult,
+  EvaluationRunRecord,
+  IngestOutcome,
+  OverviewResponse,
+  PipelineTrace,
+  PolicyDocument,
+} from '../types';
+
+async function parseJsonResponse<T>(res: Response): Promise<T> {
+  const contentType = res.headers.get('content-type') || '';
+  const data = contentType.includes('application/json') ? await res.json() : { error: await res.text() };
+  if (!res.ok) {
+    throw new Error((data && typeof data.error === 'string' && data.error) || `Request failed (${res.status}).`);
+  }
+  return data as T;
+}
+
+export const api = {
+  getOverview(): Promise<OverviewResponse> {
+    return fetch('/api/overview').then((r) => parseJsonResponse<OverviewResponse>(r));
+  },
+
+  listPolicies(): Promise<{ documents: PolicyDocument[]; consistency: ConsistencyReport; isSeeding: boolean }> {
+    return fetch('/api/policies').then((r) =>
+      parseJsonResponse<{ documents: PolicyDocument[]; consistency: ConsistencyReport; isSeeding: boolean }>(r)
+    );
+  },
+
+  uploadPolicies(files: File[]): Promise<{
+    outcomes: IngestOutcome[];
+    documents: PolicyDocument[];
+    consistency: ConsistencyReport;
+  }> {
+    const formData = new FormData();
+    files.forEach((file) => formData.append('files', file));
+    return fetch('/api/policies/upload', { method: 'POST', body: formData }).then((r) =>
+      parseJsonResponse<{ outcomes: IngestOutcome[]; documents: PolicyDocument[]; consistency: ConsistencyReport }>(r)
+    );
+  },
+
+  seedSamples(): Promise<{
+    status: { total: number; newlyIndexed: number; skipped: number; failed: number; errors: string[] };
+    documents: PolicyDocument[];
+    consistency: ConsistencyReport;
+  }> {
+    return fetch('/api/policies/seed-samples', { method: 'POST' }).then((r) => parseJsonResponse(r));
+  },
+
+  reindexPolicy(id: string): Promise<{
+    outcome: IngestOutcome;
+    documents: PolicyDocument[];
+    consistency: ConsistencyReport;
+  }> {
+    return fetch(`/api/policies/${encodeURIComponent(id)}/reindex`, { method: 'POST' }).then((r) => parseJsonResponse(r));
+  },
+
+  deletePolicy(id: string): Promise<{
+    deleted: boolean;
+    filename?: string;
+    outdatedCount: number;
+    documents: PolicyDocument[];
+    consistency: ConsistencyReport;
+  }> {
+    return fetch(`/api/policies/${encodeURIComponent(id)}`, { method: 'DELETE' }).then((r) => parseJsonResponse(r));
+  },
+
+  assessProposal(proposal: string): Promise<PipelineTrace> {
+    return fetch('/api/assess', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ proposal }),
+    }).then((r) => parseJsonResponse<PipelineTrace>(r));
+  },
+
+  inspectPipeline(proposal: string, persist = false): Promise<PipelineTrace> {
+    return fetch('/api/pipeline/inspect', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ proposal, persist }),
+    }).then((r) => parseJsonResponse<PipelineTrace>(r));
+  },
+
+  listHistory(params: { search?: string; verdict?: string; outdated?: string }): Promise<{ assessments: AssessmentRecord[] }> {
+    const qs = new URLSearchParams();
+    if (params.search) qs.set('search', params.search);
+    if (params.verdict) qs.set('verdict', params.verdict);
+    if (params.outdated) qs.set('outdated', params.outdated);
+    const url = qs.toString() ? `/api/history?${qs.toString()}` : '/api/history';
+    return fetch(url).then((r) => parseJsonResponse<{ assessments: AssessmentRecord[] }>(r));
+  },
+
+  getAssessment(id: string): Promise<AssessmentRecord> {
+    return fetch(`/api/history/${encodeURIComponent(id)}`).then((r) => parseJsonResponse<AssessmentRecord>(r));
+  },
+
+  exportHistoryCsvUrl(params: { search?: string; verdict?: string; outdated?: string }): string {
+    const qs = new URLSearchParams();
+    if (params.search) qs.set('search', params.search);
+    if (params.verdict) qs.set('verdict', params.verdict);
+    if (params.outdated) qs.set('outdated', params.outdated);
+    return qs.toString() ? `/api/history/export.csv?${qs.toString()}` : '/api/history/export.csv';
+  },
+
+  getEvaluationSuite(): Promise<{
+    cases: EvaluationCase[];
+    counts: Record<string, number>;
+    latestRun: EvaluationRunRecord | null;
+    runs: Array<{
+      id: string;
+      createdAt: string;
+      model: string;
+      promptVersion: string;
+      status: string;
+      suiteSize: number;
+      metrics: EvaluationRunRecord['metrics'];
+    }>;
+  }> {
+    return fetch('/api/evaluation/suite').then((r) => parseJsonResponse(r));
+  },
+
+  async runEvaluationStream(
+    limit: number | undefined,
+    handlers: {
+      onStart?: (total: number) => void;
+      onProgress?: (done: number, total: number, result: EvaluationCaseResult) => void;
+      onDone?: (run: EvaluationRunRecord) => void;
+      onError?: (error: string) => void;
+    }
+  ): Promise<void> {
+    const res = await fetch('/api/evaluation/run', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(limit ? { limit } : {}),
+    });
+
+    if (!res.ok) {
+      const errData = await res.json().catch(() => ({ error: `Evaluation failed (${res.status}).` }));
+      throw new Error(errData.error || `Evaluation failed (${res.status}).`);
+    }
+
+    const reader = res.body?.getReader();
+    if (!reader) {
+      throw new Error('Streaming response unavailable.');
+    }
+
+    const decoder = new TextDecoder();
+    let buffer = '';
+
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      const lines = buffer.split('\n');
+      buffer = lines.pop() ?? '';
+      for (const line of lines) {
+        if (!line.trim()) continue;
+        const evt = JSON.parse(line) as {
+          type: 'start' | 'progress' | 'done' | 'error';
+          total?: number;
+          done?: number;
+          result?: EvaluationCaseResult;
+          run?: EvaluationRunRecord;
+          error?: string;
+        };
+        if (evt.type === 'start' && evt.total !== undefined) handlers.onStart?.(evt.total);
+        else if (evt.type === 'progress' && evt.done !== undefined && evt.total !== undefined && evt.result) {
+          handlers.onProgress?.(evt.done, evt.total, evt.result);
+        } else if (evt.type === 'done' && evt.run) handlers.onDone?.(evt.run);
+        else if (evt.type === 'error' && evt.error) handlers.onError?.(evt.error);
+      }
+    }
+  },
+};

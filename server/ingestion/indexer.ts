@@ -1,0 +1,289 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import crypto from 'node:crypto';
+import type { AppSettings } from '../config/settings';
+import { resolveSafeChildPath, sanitizeFilename } from '../config/settings';
+import type { PolicyDatabase } from '../database/db';
+import type { DocumentOrigin, PolicyDocument } from '../types';
+import { extractPdfFromBuffer, extractPdfFromFile } from './pdfLoader';
+import { chunkPolicyPages } from './chunker';
+import type { GeminiEmbedder } from './embedder';
+
+export interface IngestOutcome {
+  status: 'indexed' | 'partial' | 'skipped_duplicate' | 'skipped_unchanged' | 'failed';
+  document?: PolicyDocument;
+  filename: string;
+  message: string;
+  warnings: string[];
+  error?: string;
+}
+
+function inferCategory(filename: string, title: string): string {
+  const text = `${filename} ${title}`.toLowerCase();
+  if (/travel|flight|hotel|airfare/.test(text)) return 'Travel';
+  if (/expense|meal|reimburse|per diem/.test(text)) return 'Expenses';
+  if (/procure|vendor|purchase|software|saas/.test(text)) return 'Procurement';
+  if (/security|data|privacy|cyber|usb|ai tool|password/.test(text)) return 'Data Security';
+  if (/remote|hybrid|wfh|telework|work from/.test(text)) return 'Remote Work';
+  return 'General Policy';
+}
+
+function deriveDisplayTitle(filename: string, extractedTitle: string): string {
+  const cleanFile = filename
+    .replace(/\.pdf$/i, '')
+    .replace(/[_-]+/g, ' ')
+    .replace(/\b\w/g, (c) => c.toUpperCase())
+    .trim();
+  if (extractedTitle && extractedTitle.length > 4 && !/untitled|document|microsoft word/i.test(extractedTitle)) {
+    return extractedTitle;
+  }
+  return cleanFile;
+}
+
+export class PolicyIndexer {
+  constructor(
+    private settings: AppSettings,
+    private db: PolicyDatabase,
+    private embedder: GeminiEmbedder
+  ) {}
+
+  async ingestBuffer(params: {
+    buffer: Buffer;
+    originalName: string;
+    origin: DocumentOrigin;
+    forceReindex?: boolean;
+    categoryOverride?: string;
+  }): Promise<IngestOutcome> {
+    const safeName = sanitizeFilename(params.originalName);
+    const targetDir = params.origin === 'sample' ? this.settings.samplesDir : this.settings.uploadsDir;
+
+    try {
+      const extracted = await extractPdfFromBuffer(params.buffer, safeName, this.settings.maxUploadBytes);
+
+      // Check duplicate SHA-256 hash
+      const existingByHash = this.db.getDocumentBySha256(extracted.sha256);
+      if (existingByHash && !params.forceReindex) {
+        this.db.log('info', 'indexer', `Skipped duplicate PDF ${safeName}`, {
+          existingDocumentId: existingByHash.id,
+          sha256: extracted.sha256.slice(0, 12),
+        });
+        return {
+          status: 'skipped_duplicate',
+          document: existingByHash,
+          filename: safeName,
+          message: `Duplicate content detected. Identical file is already indexed as "${existingByHash.filename}".`,
+          warnings: [],
+        };
+      }
+
+      const documentId = existingByHash?.id ?? `doc_${crypto.createHash('sha256').update(`${params.origin}:${safeName}`).digest('hex').slice(0, 10)}`;
+      const finalFilename = existingByHash
+        ? existingByHash.filename
+        : params.origin === 'sample'
+          ? safeName
+          : this.ensureUniqueFilename(targetDir, safeName, documentId);
+      const filePath = resolveSafeChildPath(targetDir, finalFilename);
+
+      fs.writeFileSync(filePath, params.buffer);
+
+      const title = deriveDisplayTitle(finalFilename, extracted.title);
+      const category = params.categoryOverride || inferCategory(finalFilename, title);
+
+      const chunks = chunkPolicyPages({
+        documentId,
+        documentName: finalFilename,
+        documentTitle: title,
+        origin: params.origin,
+        pages: extracted.pages,
+        options: {
+          maxChars: this.settings.chunkMaxChars,
+          overlapChars: this.settings.chunkOverlapChars,
+          embeddingModel: this.settings.geminiEmbeddingModel,
+        },
+      });
+
+      if (chunks.length === 0) {
+        throw new Error('Document produced zero indexable text chunks after extraction.');
+      }
+
+      // Generate & cache embeddings in batches
+      const embeddings = await this.embedder.embedTexts(
+        chunks.map((c) => `${c.documentTitle} | ${c.sectionClause} | ${c.heading}\n${c.text}`),
+        chunks.map((c) => c.contentHash)
+      );
+      for (let i = 0; i < chunks.length; i++) {
+        chunks[i].embedding = embeddings[i];
+      }
+
+      const now = new Date().toISOString();
+      const docStatus = extracted.emptyPages.length > 0 ? 'partial' : 'indexed';
+
+      const doc: PolicyDocument = {
+        id: documentId,
+        filename: finalFilename,
+        originalName: path.basename(params.originalName),
+        title,
+        origin: params.origin,
+        sha256: extracted.sha256,
+        sizeBytes: extracted.sizeBytes,
+        pageCount: extracted.pageCount,
+        extractedPageCount: extracted.extractedPageCount,
+        emptyPages: extracted.emptyPages,
+        chunkCount: chunks.length,
+        status: docStatus,
+        warnings: extracted.warnings,
+        filePath,
+        effectiveDate: extracted.effectiveDate,
+        category,
+        createdAt: existingByHash?.createdAt ?? now,
+        updatedAt: now,
+      };
+
+      this.db.upsertDocument(doc);
+      this.db.replaceDocumentChunks(doc.id, chunks);
+
+      if (existingByHash && params.forceReindex) {
+        const outdatedCount = this.db.markAssessmentsOutdatedForDocument(
+          doc.id,
+          `Referenced policy "${doc.filename}" was re-indexed on ${now.slice(0, 10)}.`
+        );
+        this.db.log('info', 'indexer', `Re-indexed ${doc.filename}`, {
+          chunks: chunks.length,
+          outdatedAssessments: outdatedCount,
+        });
+      } else {
+        this.db.log('info', 'indexer', `Indexed ${doc.filename} (${docStatus})`, {
+          pages: doc.pageCount,
+          extractedPages: doc.extractedPageCount,
+          emptyPages: doc.emptyPages,
+          chunks: chunks.length,
+          origin: params.origin,
+        });
+      }
+
+      return {
+        status: docStatus,
+        document: doc,
+        filename: finalFilename,
+        message:
+          docStatus === 'partial'
+            ? `Partially indexed "${finalFilename}": ${doc.extractedPageCount}/${doc.pageCount} pages extracted (${chunks.length} chunks).`
+            : `Indexed "${finalFilename}": ${doc.pageCount} page(s), ${chunks.length} chunk(s).`,
+        warnings: extracted.warnings,
+      };
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      this.db.log('error', 'indexer', `Failed to ingest ${safeName}: ${msg}`);
+      return {
+        status: 'failed',
+        filename: safeName,
+        message: `Failed to ingest "${safeName}": ${msg}`,
+        warnings: [],
+        error: msg,
+      };
+    }
+  }
+
+  async reindexDocument(documentId: string): Promise<IngestOutcome> {
+    const doc = this.db.getDocumentById(documentId);
+    if (!doc) {
+      return {
+        status: 'failed',
+        filename: documentId,
+        message: 'Document not found.',
+        warnings: [],
+        error: 'Document not found.',
+      };
+    }
+    if (!fs.existsSync(doc.filePath)) {
+      return {
+        status: 'failed',
+        filename: doc.filename,
+        message: `Underlying PDF file missing on disk for "${doc.filename}".`,
+        warnings: [],
+        error: 'Missing PDF file on disk.',
+      };
+    }
+
+    const buffer = fs.readFileSync(doc.filePath);
+    return this.ingestBuffer({
+      buffer,
+      originalName: doc.filename,
+      origin: doc.origin,
+      forceReindex: true,
+      categoryOverride: doc.category,
+    });
+  }
+
+  async ingestFileIfChanged(filePath: string, origin: DocumentOrigin, categoryOverride?: string): Promise<IngestOutcome> {
+    const filename = path.basename(filePath);
+    if (!fs.existsSync(filePath)) {
+      return { status: 'failed', filename, message: 'File does not exist.', warnings: [], error: 'Missing file' };
+    }
+    const buffer = fs.readFileSync(filePath);
+    const extracted = await extractPdfFromBuffer(buffer, filename, this.settings.maxUploadBytes);
+    const existing = this.db.getDocumentBySha256(extracted.sha256);
+    if (existing) {
+      const chunks = this.db.getChunksByDocumentId(existing.id);
+      if (chunks.length > 0 && fs.existsSync(existing.filePath)) {
+        return {
+          status: 'skipped_unchanged',
+          document: existing,
+          filename: existing.filename,
+          message: `Skipped unchanged policy "${existing.filename}".`,
+          warnings: existing.warnings,
+        };
+      }
+    }
+    return this.ingestBuffer({
+      buffer,
+      originalName: filename,
+      origin,
+      forceReindex: Boolean(existing),
+      categoryOverride,
+    });
+  }
+
+  deleteDocument(documentId: string): { deleted: boolean; filename?: string; outdatedCount: number; error?: string } {
+    const doc = this.db.getDocumentById(documentId);
+    if (!doc) {
+      return { deleted: false, outdatedCount: 0, error: 'Document not found.' };
+    }
+
+    const now = new Date().toISOString().slice(0, 10);
+    const outdatedCount = this.db.markAssessmentsOutdatedForDocument(
+      doc.id,
+      `Referenced policy "${doc.filename}" was deleted on ${now}. Historical snapshot preserved.`
+    );
+
+    const allowedBase = doc.origin === 'sample' ? this.settings.samplesDir : this.settings.uploadsDir;
+    try {
+      const safePath = resolveSafeChildPath(allowedBase, path.basename(doc.filePath));
+      if (fs.existsSync(safePath)) {
+        fs.unlinkSync(safePath);
+      }
+    } catch (err) {
+      this.db.log('warn', 'indexer', `Could not unlink PDF file for ${doc.filename}`, {
+        error: err instanceof Error ? err.message : String(err),
+      });
+    }
+
+    this.db.deleteDocument(doc.id);
+    this.db.log('info', 'indexer', `Deleted policy ${doc.filename}`, {
+      outdatedAssessments: outdatedCount,
+    });
+
+    return { deleted: true, filename: doc.filename, outdatedCount };
+  }
+
+  async inspectExistingFile(filePath: string) {
+    return extractPdfFromFile(filePath, path.basename(filePath), this.settings.maxUploadBytes);
+  }
+
+  private ensureUniqueFilename(dir: string, safeName: string, docId: string): string {
+    const candidate = resolveSafeChildPath(dir, safeName);
+    if (!fs.existsSync(candidate)) return safeName;
+    const base = safeName.replace(/\.pdf$/i, '');
+    return `${base}_${docId.slice(-6)}.pdf`;
+  }
+}
