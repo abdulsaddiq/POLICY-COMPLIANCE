@@ -34,12 +34,19 @@ export function validatePdfBuffer(buffer: Buffer, maxBytes: number): { valid: bo
     const mb = (maxBytes / (1024 * 1024)).toFixed(1);
     return { valid: false, error: `File exceeds the maximum allowed size of ${mb} MB.` };
   }
-  // Verify actual PDF magic bytes in the header (allow minor leading whitespace)
-  const headerSlice = buffer.subarray(0, 1024).toString('latin1');
+  // Verify actual PDF magic bytes in the header (allow minor leading whitespace/BOM)
+  const headerSlice = buffer.subarray(0, 4096).toString('latin1');
   if (!headerSlice.includes('%PDF-')) {
+    const trimmedStart = headerSlice.trimStart().slice(0, 64).toLowerCase();
+    if (trimmedStart.startsWith('<!doctype') || trimmedStart.startsWith('<html') || trimmedStart.startsWith('{')) {
+      return {
+        valid: false,
+        error: 'This file is not a real PDF (it contains web page or error text). Please download a fresh copy and upload it again.',
+      };
+    }
     return { valid: false, error: 'Invalid file type: missing %PDF- header signature.' };
   }
-  if (!buffer.subarray(Math.max(0, buffer.length - 4096)).toString('latin1').includes('%%EOF')) {
+  if (!buffer.subarray(Math.max(0, buffer.length - 8192)).toString('latin1').includes('%%EOF')) {
     return { valid: false, error: 'PDF appears truncated or corrupted (missing %%EOF marker).' };
   }
   return { valid: true };

@@ -16,7 +16,7 @@ import {
   Plus,
   X,
 } from 'lucide-react';
-import { api } from '../api/client';
+import { api, getInMemoryAuthToken } from '../api/client';
 import { classifyPolicyDomain, DOMAIN_META } from '../lib/policyDomains';
 import type { PolicyDocument, PolicyTextPage } from '../types';
 
@@ -139,13 +139,14 @@ export function PdfViewerModal({
   const [loadingText, setLoadingText] = useState(false);
   const [textError, setTextError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
+  const [downloading, setDownloading] = useState(false);
+  const [blobUrl, setBlobUrl] = useState<string | null>(null);
   const [activePageJump, setActivePageJump] = useState<number>(Math.max(1, initialPage));
 
   const closeBtnRef = useRef<HTMLButtonElement | null>(null);
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
 
   const rawFileUrl = api.policyFileUrl(doc.id);
-  const downloadUrl = api.policyFileUrl(doc.id, true);
   const domain = classifyPolicyDomain(doc);
   const domainMeta = DOMAIN_META[domain];
   const cleanTitle = doc.title.replace(/^SAMPLE\s+/i, '');
@@ -173,12 +174,22 @@ export function PdfViewerModal({
     setPdfError(null);
     setPdfDoc(null);
 
+    let localBlobUrl: string | null = null;
+
     async function loadPdf() {
       try {
-        const res = await fetch(rawFileUrl);
+        const headers: Record<string, string> = {};
+        const token = getInMemoryAuthToken();
+        if (token) headers.Authorization = `Bearer ${token}`;
+        const res = await fetch(rawFileUrl, { credentials: 'include', headers });
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const contentType = res.headers.get('content-type') || '';
+        if (!contentType.includes('pdf')) throw new Error('Invalid PDF response');
         const data = await res.arrayBuffer();
         if (cancelled) return;
+
+        localBlobUrl = URL.createObjectURL(new Blob([data], { type: 'application/pdf' }));
+        setBlobUrl(localBlobUrl);
 
         loadingTask = pdfjsLib.getDocument({ data: new Uint8Array(data) });
         const loadedDoc = await loadingTask.promise;
@@ -200,6 +211,7 @@ export function PdfViewerModal({
     return () => {
       cancelled = true;
       if (loadingTask) void loadingTask.destroy();
+      if (localBlobUrl) URL.revokeObjectURL(localBlobUrl);
     };
   }, [rawFileUrl]);
 
@@ -253,6 +265,19 @@ export function PdfViewerModal({
       window.setTimeout(() => setCopied(false), 1600);
     } catch {
       onToast?.('error', 'Could not copy file name.');
+    }
+  }
+
+  async function handleDownloadPdf() {
+    if (downloading) return;
+    setDownloading(true);
+    try {
+      await api.downloadPolicyPdf(doc.id, doc.filename);
+      onToast?.('success', 'PDF downloaded.');
+    } catch {
+      onToast?.('error', "Couldn't download this PDF right now. Please try again.");
+    } finally {
+      setDownloading(false);
     }
   }
 
@@ -443,25 +468,32 @@ export function PdfViewerModal({
                 <span className="hidden md:inline">{copied ? 'Copied' : 'Copy'}</span>
               </button>
 
-              <a
-                href={downloadUrl}
-                download={doc.filename}
-                className="pg-btn inline-flex items-center gap-1.5 rounded-xl border border-[var(--pg-border-strong)] bg-[var(--pg-surface-elevated)] px-3 py-2 text-[13px] font-medium text-[var(--pg-text-primary)] hover:border-[var(--pg-primary)]/50 whitespace-nowrap"
+              <button
+                type="button"
+                disabled={downloading}
+                onClick={() => void handleDownloadPdf()}
+                className="pg-btn inline-flex items-center gap-1.5 rounded-xl border border-[var(--pg-border-strong)] bg-[var(--pg-surface-elevated)] px-3 py-2 text-[13px] font-medium text-[var(--pg-text-primary)] hover:border-[var(--pg-primary)]/50 whitespace-nowrap cursor-pointer disabled:opacity-60"
               >
-                <Download className="h-3.5 w-3.5 text-[var(--pg-primary)]" aria-hidden="true" />
-                <span className="hidden md:inline">Download</span>
-              </a>
+                {downloading ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin text-[var(--pg-primary)]" aria-hidden="true" />
+                ) : (
+                  <Download className="h-3.5 w-3.5 text-[var(--pg-primary)]" aria-hidden="true" />
+                )}
+                <span className="hidden md:inline">{downloading ? 'Saving…' : 'Download'}</span>
+              </button>
 
-              <a
-                href={rawFileUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                title="Open PDF in a new tab"
-                className="pg-btn inline-flex items-center gap-1.5 rounded-xl border border-[var(--pg-border-strong)] bg-[var(--pg-surface-elevated)] px-3 py-2 text-[13px] font-medium text-[var(--pg-text-primary)] hover:border-[var(--pg-primary)]/50 whitespace-nowrap"
-              >
-                <ExternalLink className="h-3.5 w-3.5 text-[var(--pg-primary)]" aria-hidden="true" />
-                <span className="hidden md:inline">Open tab</span>
-              </a>
+              {blobUrl && (
+                <a
+                  href={blobUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  title="Open PDF in a new tab"
+                  className="pg-btn inline-flex items-center gap-1.5 rounded-xl border border-[var(--pg-border-strong)] bg-[var(--pg-surface-elevated)] px-3 py-2 text-[13px] font-medium text-[var(--pg-text-primary)] hover:border-[var(--pg-primary)]/50 whitespace-nowrap"
+                >
+                  <ExternalLink className="h-3.5 w-3.5 text-[var(--pg-primary)]" aria-hidden="true" />
+                  <span className="hidden md:inline">Open tab</span>
+                </a>
+              )}
             </div>
           </div>
         </header>
@@ -491,14 +523,15 @@ export function PdfViewerModal({
                       <BookOpen className="h-4 w-4" aria-hidden="true" />
                       Open Reader View
                     </button>
-                    <a
-                      href={downloadUrl}
-                      download={doc.filename}
-                      className="pg-btn inline-flex items-center gap-1.5 rounded-xl border border-[var(--pg-border-strong)] bg-[var(--pg-surface-elevated)] px-4 py-2 text-[13.5px] font-semibold text-[var(--pg-text-primary)]"
+                    <button
+                      type="button"
+                      disabled={downloading}
+                      onClick={() => void handleDownloadPdf()}
+                      className="pg-btn inline-flex items-center gap-1.5 rounded-xl border border-[var(--pg-border-strong)] bg-[var(--pg-surface-elevated)] px-4 py-2 text-[13.5px] font-semibold text-[var(--pg-text-primary)] cursor-pointer disabled:opacity-60"
                     >
                       <Download className="h-4 w-4" aria-hidden="true" />
                       Download PDF
-                    </a>
+                    </button>
                   </div>
                 </div>
               ) : pdfDoc ? (
@@ -522,14 +555,15 @@ export function PdfViewerModal({
               ) : textError ? (
                 <div className="pg-surface rounded-2xl p-6 text-center space-y-3">
                   <p className="text-[14.5px] text-[var(--pg-text-primary)]">{textError}</p>
-                  <a
-                    href={downloadUrl}
-                    download={doc.filename}
-                    className="pg-btn pg-btn-primary inline-flex items-center gap-2 rounded-xl px-4 py-2 text-[13.5px] font-semibold"
+                  <button
+                    type="button"
+                    disabled={downloading}
+                    onClick={() => void handleDownloadPdf()}
+                    className="pg-btn pg-btn-primary inline-flex items-center gap-2 rounded-xl px-4 py-2 text-[13.5px] font-semibold cursor-pointer disabled:opacity-60"
                   >
                     <Download className="h-4 w-4" aria-hidden="true" />
                     Download PDF instead
-                  </a>
+                  </button>
                 </div>
               ) : !pages || pages.length === 0 ? (
                 <div className="pg-surface rounded-2xl p-8 text-center text-[var(--pg-text-secondary)]">

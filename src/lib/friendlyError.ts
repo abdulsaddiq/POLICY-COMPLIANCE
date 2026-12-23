@@ -46,19 +46,39 @@ export function friendlyUploadError(raw: unknown): string {
     return 'This policy is already in your library.';
   }
 
+  if (/web page or error text|not a real pdf/.test(text)) {
+    return 'This file saved as a web page or error instead of a real PDF. Try downloading a fresh copy and uploading it again.';
+  }
+
+  if (/missing %pdf-|invalid file type/.test(text)) {
+    return "This file isn't a valid PDF document. Please choose a real .pdf file.";
+  }
+
+  if (/truncated|corrupted|missing %%eof|integrity check/.test(text)) {
+    return 'This PDF looks incomplete or damaged. Try exporting or downloading it again.';
+  }
+
+  if (/empty \(0 bytes\)/.test(text)) {
+    return 'This file is empty. Please choose a PDF with content.';
+  }
+
   if (/encrypt|password/.test(text)) {
     return 'This PDF is password-protected. Please upload an unlocked copy.';
   }
 
-  if (/exceeds|maximum allowed size|too large/.test(text)) {
-    return 'This file is too large. Please choose a smaller PDF.';
+  if (/exceeds|maximum allowed size|too large|file too large/.test(text)) {
+    return 'This file is too large (max 10 MB). Please choose a smaller PDF.';
   }
 
-  if (/ocr|scanned|image-only|no extractable text/.test(text)) {
-    return "We couldn't read any text from this PDF. Please choose a text-based file.";
+  if (/ocr|scanned|image-only|no extractable text|zero indexable text/.test(text)) {
+    return "This PDF looks like scanned images without selectable text. Please upload a text-based PDF.";
   }
 
-  return "We couldn't read this PDF. Please choose another file.";
+  if (/sign in|401/.test(text)) {
+    return 'Your session expired. Please sign in again to upload policies.';
+  }
+
+  return "We couldn't read this PDF. Please try another file.";
 }
 
 export function sanitizeEmployeeFacingText(text: string): string {

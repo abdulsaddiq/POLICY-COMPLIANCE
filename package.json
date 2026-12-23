@@ -10,7 +10,7 @@
     "preview": "vite preview",
     "clean": "rm -rf dist server.js",
     "lint": "tsc --noEmit",
-    "test": "tsx --test server/ingestion/chunker.test.ts server/assessment/inputValidator.test.ts server/assessment/verdictValidator.test.ts server/evaluation/metrics.test.ts"
+    "test": "tsx --test server/ingestion/chunker.test.ts server/assessment/inputValidator.test.ts server/assessment/verdictValidator.test.ts server/evaluation/metrics.test.ts server/auth/authService.test.ts"
   },
   "dependencies": {
     "@google/genai": "^2.4.0",

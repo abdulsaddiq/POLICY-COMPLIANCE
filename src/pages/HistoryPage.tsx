@@ -174,10 +174,17 @@ export function HistoryPage({
   const currentFilterLabel =
     VERDICT_OPTIONS.find((o) => o.value === verdictFilter)?.label ?? 'All verdicts';
 
-  const csvUrl = api.exportHistoryCsvUrl({
-    search: search.trim() || undefined,
-    verdict: verdictFilter || undefined,
-  });
+  async function handleExportCsv() {
+    try {
+      await api.downloadHistoryCsv({
+        search: search.trim() || undefined,
+        verdict: verdictFilter || undefined,
+      });
+      onToast('success', 'History exported to CSV.');
+    } catch {
+      onToast('error', "Couldn't export your history right now. Please try again.");
+    }
+  }
 
   function clearFilters() {
     setSearch('');
@@ -267,14 +274,14 @@ export function HistoryPage({
             )}
           </div>
 
-          <a
-            href={csvUrl}
-            download="policyguard_history.csv"
-            className="pg-glass pg-btn inline-flex items-center justify-center gap-2 rounded-xl px-4 py-2.5 min-h-[44px] text-[14px] font-medium text-[var(--pg-text-primary)] hover:border-[var(--pg-primary)]/45 whitespace-nowrap shrink-0"
+          <button
+            type="button"
+            onClick={() => void handleExportCsv()}
+            className="pg-glass pg-btn inline-flex items-center justify-center gap-2 rounded-xl px-4 py-2.5 min-h-[44px] text-[14px] font-medium text-[var(--pg-text-primary)] hover:border-[var(--pg-primary)]/45 whitespace-nowrap shrink-0 cursor-pointer"
           >
             <Download className="h-4 w-4 text-[var(--pg-primary)]" aria-hidden="true" />
             <span>Export CSV</span>
-          </a>
+          </button>
         </div>
       </section>
 

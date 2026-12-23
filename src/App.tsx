@@ -1,6 +1,8 @@
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { Clock, FileText, ShieldCheck } from 'lucide-react';
-import { api } from './api/client';
+import { Clock, FileText, Loader2, LogOut, ShieldCheck, UserCog } from 'lucide-react';
+import { api, setUnauthorizedHandler } from './api/client';
+import { AccountModal } from './components/AccountModal';
+import { AuthPage } from './components/AuthPage';
 import { BrandMark } from './components/BrandMark';
 import { OpeningSequence } from './components/OpeningSequence';
 import { PdfViewerModal } from './components/PdfViewerModal';
@@ -12,7 +14,7 @@ import { EvaluationPage } from './pages/EvaluationPage';
 import { HistoryPage } from './pages/HistoryPage';
 import { PolicyLibraryPage } from './pages/PolicyLibraryPage';
 import { RagPipelinePage } from './pages/RagPipelinePage';
-import type { OverviewResponse, PageId, PipelineTrace, PolicyDocument } from './types';
+import type { AuthUser, OverviewResponse, PageId, PipelineTrace, PolicyDocument } from './types';
 
 interface PrimaryNavItem {
   id: 'compliance_check' | 'policy_library' | 'history';
@@ -85,6 +87,14 @@ export default function App() {
     page: number;
   } | null>(null);
   const [prefillProposal, setPrefillProposal] = useState<string>('');
+
+  // Authentication state
+  const [currentUser, setCurrentUser] = useState<AuthUser | null>(null);
+  const [hasUsers, setHasUsers] = useState<boolean>(true);
+  const [authLoading, setAuthLoading] = useState<boolean>(true);
+  const [accountMenuOpen, setAccountMenuOpen] = useState<boolean>(false);
+  const [accountModalOpen, setAccountModalOpen] = useState<boolean>(false);
+  const accountMenuRef = useRef<HTMLDivElement | null>(null);
 
   const resolvedTheme: ResolvedTheme = explicitTheme ?? systemTheme;
 
@@ -215,15 +225,95 @@ export default function App() {
     }
   }, []);
 
+  // Check existing session on startup
   useEffect(() => {
-    void refreshOverview();
-  }, [refreshOverview]);
+    let active = true;
+    api
+      .authMe()
+      .then((res) => {
+        if (!active) return;
+        setHasUsers(res.hasUsers);
+        setCurrentUser(res.user);
+      })
+      .catch(() => {
+        if (!active) return;
+        setCurrentUser(null);
+      })
+      .finally(() => {
+        if (active) setAuthLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  // Handle mid-session expiration gracefully
+  useEffect(() => {
+    setUnauthorizedHandler(() => {
+      setCurrentUser((prev) => {
+        if (prev) {
+          pushToast('info', 'Your session expired. Please sign in again.');
+        }
+        return null;
+      });
+      setOverview(null);
+      setViewerTarget(null);
+      setAccountMenuOpen(false);
+      setAccountModalOpen(false);
+    });
+    return () => setUnauthorizedHandler(null);
+  }, [pushToast]);
+
+  // Close account dropdown on outside click / Escape
+  useEffect(() => {
+    if (!accountMenuOpen) return;
+    const onPointer = (e: MouseEvent) => {
+      if (accountMenuRef.current && !accountMenuRef.current.contains(e.target as Node)) {
+        setAccountMenuOpen(false);
+      }
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setAccountMenuOpen(false);
+    };
+    document.addEventListener('mousedown', onPointer);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('mousedown', onPointer);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [accountMenuOpen]);
 
   useEffect(() => {
-    if (!overview?.isSeeding) return;
+    if (!currentUser) return;
+    void refreshOverview();
+  }, [currentUser, refreshOverview]);
+
+  useEffect(() => {
+    if (!currentUser || !overview?.isSeeding) return;
     const t = window.setInterval(() => void refreshOverview(), 1500);
     return () => window.clearInterval(t);
-  }, [overview?.isSeeding, refreshOverview]);
+  }, [currentUser, overview?.isSeeding, refreshOverview]);
+
+  const handleAuthenticated = useCallback(
+    (user: AuthUser, isNewAccount: boolean) => {
+      setCurrentUser(user);
+      setHasUsers(true);
+      const first = user.fullName.split(/\s+/)[0] || user.fullName;
+      pushToast('success', isNewAccount ? `Welcome to PolicyGuard, ${first}!` : `Welcome back, ${first}.`);
+    },
+    [pushToast]
+  );
+
+  const handleLogout = useCallback(async () => {
+    setAccountMenuOpen(false);
+    await api.logout();
+    setCurrentUser(null);
+    setOverview(null);
+    setLastTrace(null);
+    setViewerTarget(null);
+    setPrefillProposal('');
+    pushToast('info', 'Signed out safely.');
+  }, [pushToast]);
 
   const handleNavigate = useCallback((page: PageId) => {
     const targetPath = ROUTE_PATHS[page] ?? '/';
@@ -276,11 +366,48 @@ export default function App() {
       : 'max-w-[1120px]'
     : 'max-w-[1220px]';
 
+  if (authLoading) {
+    return (
+      <div className="relative min-h-dvh flex items-center justify-center text-[var(--pg-text-primary)]">
+        <div className="pg-paper-canvas" aria-hidden="true" />
+        <div className="pg-glass-panel relative z-10 rounded-3xl px-8 py-7 flex flex-col items-center gap-3.5">
+          <BrandMark size={38} className="text-[var(--pg-text-primary)]" />
+          <div className="flex items-center gap-2 text-[14px] font-medium text-[var(--pg-text-secondary)]">
+            <Loader2 className="h-4 w-4 animate-spin text-[var(--pg-accent)]" aria-hidden="true" />
+            <span>Opening PolicyGuard…</span>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  if (!currentUser) {
+    return (
+      <>
+        <AuthPage
+          hasUsers={hasUsers}
+          theme={resolvedTheme}
+          onToggleTheme={handleToggleTheme}
+          onAuthenticated={handleAuthenticated}
+        />
+        <ToastStack toasts={toasts} onDismiss={dismissToast} />
+      </>
+    );
+  }
+
+  const userInitials = currentUser.fullName
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((part) => part[0]?.toUpperCase() ?? '')
+    .join('') || 'PG';
+  const userFirstName = currentUser.fullName.split(/\s+/)[0] || currentUser.fullName;
+
   return (
     <div className="relative min-h-dvh flex flex-col text-[var(--pg-text-primary)] overflow-x-clip">
       <OpeningSequence />
 
-      {/* Warm architectural cotton-paper dot canvas (zero neon/AI orbs) */}
+      {/* Warm sunlit organic wash + delicate paper dot canvas */}
       <div className="pg-paper-canvas" aria-hidden="true" />
 
       {/* Desktop Floating Paper Navigation Bar */}
@@ -309,12 +436,12 @@ export default function App() {
           >
             <div
               ref={desktopNavRef}
-              className="relative inline-flex items-center gap-1 rounded-xl p-1 bg-[var(--pg-bg-secondary)] border border-[var(--pg-border-subtle)]"
+              className="relative inline-flex items-center gap-1 rounded-xl p-1 bg-[color-mix(in_srgb,var(--pg-text-primary)_5%,transparent)] border border-[var(--pg-border-subtle)] backdrop-blur-md"
             >
               {desktopPill.ready && (
                 <span
                   aria-hidden="true"
-                  className="pointer-events-none absolute top-1 bottom-1 left-0 rounded-lg bg-[var(--pg-surface-elevated)] border border-[var(--pg-border-strong)] shadow-xs transition-transform duration-320 will-change-transform"
+                  className="pointer-events-none absolute top-1 bottom-1 left-0 rounded-lg pg-glass-strong border border-[var(--pg-border-strong)] shadow-xs transition-transform duration-320 will-change-transform"
                   style={{
                     width: `${desktopPill.width}px`,
                     transform: `translate3d(${desktopPill.left}px, 0, 0)`,
@@ -371,9 +498,73 @@ export default function App() {
             </div>
           </nav>
 
-          {/* Theme Toggle */}
-          <div className="flex items-center justify-end shrink-0">
+          {/* Theme Toggle & Account Avatar Menu */}
+          <div className="flex items-center justify-end gap-2 shrink-0">
             <ThemeSwitch theme={resolvedTheme} onToggle={handleToggleTheme} />
+
+            <div className="relative" ref={accountMenuRef}>
+              <button
+                type="button"
+                aria-haspopup="menu"
+                aria-expanded={accountMenuOpen}
+                aria-label={`Account menu for ${currentUser.fullName}`}
+                onClick={() => setAccountMenuOpen((open) => !open)}
+                className="pg-btn flex h-9 w-9 sm:h-10 sm:w-10 items-center justify-center rounded-xl text-[13px] font-semibold text-[#FFF9F4] shadow-sm cursor-pointer border border-white/35"
+                style={{
+                  background: 'linear-gradient(155deg, #D96B4F 0%, #B44932 100%)',
+                  boxShadow:
+                    'inset 0 1px 0 rgba(255, 248, 240, 0.45), 0 4px 12px -4px rgba(180, 73, 50, 0.42)',
+                }}
+              >
+                {userInitials}
+              </button>
+
+              {accountMenuOpen && (
+                <div
+                  role="menu"
+                  className="pg-glass-modal pg-animate-dropdown absolute right-0 mt-2.5 w-64 rounded-2xl p-2 z-50"
+                >
+                  <div className="px-3 py-2.5 border-b border-[var(--pg-divider)] space-y-0.5">
+                    <p className="text-[14px] font-semibold text-[var(--pg-text-primary)] truncate">
+                      {currentUser.fullName}
+                    </p>
+                    <p className="text-[12px] text-[var(--pg-text-secondary)] truncate">
+                      {currentUser.email || currentUser.phone}
+                    </p>
+                    {currentUser.organization && (
+                      <p className="text-[11.5px] text-[var(--pg-text-muted)] truncate">
+                        {currentUser.organization}
+                      </p>
+                    )}
+                  </div>
+
+                  <div className="pt-1.5 space-y-0.5">
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setAccountMenuOpen(false);
+                        setAccountModalOpen(true);
+                      }}
+                      className="w-full flex items-center gap-2.5 rounded-xl px-3 py-2 text-[13.5px] font-medium text-[var(--pg-text-primary)] hover:bg-[var(--pg-bg-secondary)]/80 cursor-pointer transition-colors"
+                    >
+                      <UserCog className="h-4 w-4 text-[var(--pg-primary)]" aria-hidden="true" />
+                      <span>Manage account</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => void handleLogout()}
+                      className="w-full flex items-center gap-2.5 rounded-xl px-3 py-2 text-[13.5px] font-medium text-[var(--pg-non-compliant)] hover:bg-[var(--pg-non-compliant-bg)] cursor-pointer transition-colors"
+                    >
+                      <LogOut className="h-4 w-4" aria-hidden="true" />
+                      <span>Sign out</span>
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
           </div>
         </div>
       </header>
@@ -386,6 +577,7 @@ export default function App() {
           {activePage === 'compliance_check' && (
             <ComplianceCheckPage
               overview={overview}
+              userFirstName={userFirstName}
               prefillProposal={prefillProposal}
               onPrefillConsumed={() => setPrefillProposal('')}
               onNavigate={handleNavigate}
@@ -483,6 +675,16 @@ export default function App() {
           initialPage={viewerTarget.page}
           onClose={() => setViewerTarget(null)}
           onAskAbout={handleAskAboutDoc}
+          onToast={pushToast}
+        />
+      )}
+
+      {/* Account Settings Modal */}
+      {accountModalOpen && (
+        <AccountModal
+          user={currentUser}
+          onClose={() => setAccountModalOpen(false)}
+          onUserUpdated={(updated) => setCurrentUser(updated)}
           onToast={pushToast}
         />
       )}

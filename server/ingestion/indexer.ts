@@ -64,6 +64,7 @@ export class PolicyIndexer {
     origin: DocumentOrigin;
     forceReindex?: boolean;
     categoryOverride?: string;
+    userId?: string | null;
   }): Promise<IngestOutcome> {
     const safeName = sanitizeFilename(params.originalName);
     const targetDir = params.origin === 'sample' ? this.settings.samplesDir : this.settings.uploadsDir;
@@ -148,6 +149,7 @@ export class PolicyIndexer {
         category,
         createdAt: existingByHash?.createdAt ?? now,
         updatedAt: now,
+        userId: params.userId !== undefined ? params.userId : (existingByHash?.userId ?? null),
       };
 
       this.db.upsertDocument(doc);
@@ -223,6 +225,7 @@ export class PolicyIndexer {
       origin: doc.origin,
       forceReindex: true,
       categoryOverride: doc.category,
+      userId: doc.userId ?? null,
     });
   }
 

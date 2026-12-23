@@ -142,6 +142,7 @@ const EXAMPLES_BY_GROUP: Record<ScenarioGroup, ExampleScenario[]> = {
 
 export function ComplianceCheckPage({
   overview,
+  userFirstName,
   prefillProposal,
   onPrefillConsumed,
   onNavigate,
@@ -150,6 +151,7 @@ export function ComplianceCheckPage({
   onToast,
 }: {
   overview: OverviewResponse | null;
+  userFirstName?: string;
   prefillProposal?: string;
   onPrefillConsumed?: () => void;
   onNavigate: (page: PageId) => void;
@@ -274,7 +276,7 @@ export function ComplianceCheckPage({
           Can I do this?
         </h1>
         <p className="text-[16px] sm:text-[17.5px] leading-[1.55] text-[var(--pg-text-secondary)] max-w-[540px] mx-auto">
-          Describe a work plan, job question, or college rule — we&apos;ll check the exact policy page for you.
+          {userFirstName ? `Hi ${userFirstName} — describe` : 'Describe'} a work plan, job question, or college rule, and we&apos;ll check the exact policy page for you.
         </p>
       </header>
 

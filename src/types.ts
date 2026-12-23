@@ -8,6 +8,57 @@ export type PageId =
   | 'documentation'
   | 'evaluation';
 
+export type UserRole = 'admin' | 'member';
+
+export interface AuthUser {
+  id: string;
+  fullName: string;
+  email: string | null;
+  phone: string | null;
+  organization: string | null;
+  role: UserRole;
+  createdAt: string;
+  updatedAt: string;
+  lastLoginAt: string | null;
+}
+
+export interface AuthResponse {
+  user: AuthUser;
+  token?: string;
+}
+
+export interface AuthMeResponse {
+  user: AuthUser | null;
+  hasUsers: boolean;
+}
+
+export interface SignupPayload {
+  fullName: string;
+  email?: string;
+  phone?: string;
+  organization?: string;
+  password: string;
+  rememberMe?: boolean;
+}
+
+export interface LoginPayload {
+  identifier: string;
+  password: string;
+  rememberMe?: boolean;
+}
+
+export interface UpdateProfilePayload {
+  fullName: string;
+  email?: string;
+  phone?: string;
+  organization?: string;
+}
+
+export interface ChangePasswordPayload {
+  currentPassword: string;
+  newPassword: string;
+}
+
 export interface PolicyDocument {
   id: string;
   filename: string;

@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type {
   AssessmentRecord,
+  AuthUserRecord,
   DocumentOrigin,
   DocumentStatus,
   EvaluationCaseResult,
@@ -10,6 +11,8 @@ import type {
   EvaluationRunRecord,
   PolicyChunk,
   PolicyDocument,
+  UserRole,
+  UserScope,
 } from '../types';
 
 export interface LogEntry {
@@ -136,7 +139,51 @@ export class PolicyDatabase {
         embedding_json TEXT NOT NULL,
         created_at TEXT NOT NULL
       );
+
+      CREATE TABLE IF NOT EXISTS users (
+        id TEXT PRIMARY KEY,
+        full_name TEXT NOT NULL,
+        email TEXT UNIQUE,
+        phone TEXT UNIQUE,
+        phone_suffix TEXT,
+        role TEXT NOT NULL DEFAULT 'member' CHECK (role IN ('admin', 'member')),
+        organization TEXT,
+        password_hash TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        last_login_at TEXT
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_users_phone_suffix ON users(phone_suffix);
+
+      CREATE TABLE IF NOT EXISTS sessions (
+        id TEXT PRIMARY KEY,
+        token_hash TEXT UNIQUE NOT NULL,
+        user_id TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        expires_at TEXT NOT NULL,
+        user_agent TEXT,
+        FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_sessions_user_id ON sessions(user_id);
+      CREATE INDEX IF NOT EXISTS idx_sessions_expires_at ON sessions(expires_at);
     `);
+
+    // Safe additive migrations preserving every existing policy & assessment row
+    this.ensureColumn('documents', 'user_id', 'TEXT');
+    this.ensureColumn('assessments', 'user_id', 'TEXT');
+    this.db.exec(`CREATE INDEX IF NOT EXISTS idx_documents_user_id ON documents(user_id);`);
+    this.db.exec(`CREATE INDEX IF NOT EXISTS idx_assessments_user_id ON assessments(user_id);`);
+  }
+
+  private ensureColumn(table: 'documents' | 'assessments', column: string, definition: string): void {
+    const allowedTables: Record<string, true> = { documents: true, assessments: true };
+    if (!allowedTables[table]) return;
+    const cols = this.db.prepare(`PRAGMA table_info(${table})`).all() as Array<{ name: string }>;
+    if (!cols.some((c) => c.name === column)) {
+      this.db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`);
+    }
   }
 
   close(): void {
@@ -190,6 +237,178 @@ export class PolicyDatabase {
     stmt.run(key, model, JSON.stringify(embedding), new Date().toISOString());
   }
 
+  // Users & Sessions
+  countUsers(): number {
+    const row = this.db.prepare(`SELECT COUNT(*) as cnt FROM users`).get() as { cnt: number };
+    return row.cnt;
+  }
+
+  createUser(params: {
+    id: string;
+    fullName: string;
+    email: string | null;
+    phone: string | null;
+    phoneSuffix: string | null;
+    role: UserRole;
+    organization: string | null;
+    passwordHash: string;
+  }): AuthUserRecord {
+    const now = new Date().toISOString();
+    this.db
+      .prepare(`
+        INSERT INTO users (
+          id, full_name, email, phone, phone_suffix, role, organization,
+          password_hash, created_at, updated_at, last_login_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `)
+      .run(
+        params.id,
+        params.fullName,
+        params.email,
+        params.phone,
+        params.phoneSuffix,
+        params.role,
+        params.organization,
+        params.passwordHash,
+        now,
+        now,
+        now
+      );
+    const created = this.getUserById(params.id);
+    if (!created) throw new Error('Failed to retrieve created user.');
+    return created;
+  }
+
+  getUserById(id: string): AuthUserRecord | null {
+    const row = this.db.prepare(`SELECT * FROM users WHERE id = ?`).get(id) as
+      | Record<string, unknown>
+      | undefined;
+    return row ? rowToUser(row) : null;
+  }
+
+  getUserByEmail(email: string): AuthUserRecord | null {
+    const row = this.db.prepare(`SELECT * FROM users WHERE lower(email) = lower(?) LIMIT 1`).get(email) as
+      | Record<string, unknown>
+      | undefined;
+    return row ? rowToUser(row) : null;
+  }
+
+  getUserByPhone(normalizedPhone: string, phoneSuffix?: string): AuthUserRecord | null {
+    const exact = this.db
+      .prepare(`SELECT * FROM users WHERE phone = ? LIMIT 1`)
+      .get(normalizedPhone) as Record<string, unknown> | undefined;
+    if (exact) return rowToUser(exact);
+    if (phoneSuffix && phoneSuffix.length >= 10) {
+      const bySuffix = this.db
+        .prepare(`SELECT * FROM users WHERE phone_suffix = ? LIMIT 2`)
+        .all(phoneSuffix) as Array<Record<string, unknown>>;
+      if (bySuffix.length === 1) return rowToUser(bySuffix[0]);
+    }
+    return null;
+  }
+
+  updateUserLastLogin(userId: string): void {
+    this.db
+      .prepare(`UPDATE users SET last_login_at = ? WHERE id = ?`)
+      .run(new Date().toISOString(), userId);
+  }
+
+  updateUserProfile(
+    userId: string,
+    updates: {
+      fullName: string;
+      email: string | null;
+      phone: string | null;
+      phoneSuffix: string | null;
+      organization: string | null;
+    }
+  ): AuthUserRecord | null {
+    const now = new Date().toISOString();
+    this.db
+      .prepare(`
+        UPDATE users
+        SET full_name = ?, email = ?, phone = ?, phone_suffix = ?, organization = ?, updated_at = ?
+        WHERE id = ?
+      `)
+      .run(
+        updates.fullName,
+        updates.email,
+        updates.phone,
+        updates.phoneSuffix,
+        updates.organization,
+        now,
+        userId
+      );
+    return this.getUserById(userId);
+  }
+
+  updateUserPassword(userId: string, passwordHash: string): void {
+    const now = new Date().toISOString();
+    this.db
+      .prepare(`UPDATE users SET password_hash = ?, updated_at = ? WHERE id = ?`)
+      .run(passwordHash, now, userId);
+  }
+
+  createSession(params: {
+    id: string;
+    tokenHash: string;
+    userId: string;
+    expiresAt: string;
+    userAgent: string | null;
+  }): void {
+    this.db
+      .prepare(`
+        INSERT INTO sessions (id, token_hash, user_id, created_at, expires_at, user_agent)
+        VALUES (?, ?, ?, ?, ?, ?)
+      `)
+      .run(
+        params.id,
+        params.tokenHash,
+        params.userId,
+        new Date().toISOString(),
+        params.expiresAt,
+        params.userAgent ? params.userAgent.slice(0, 300) : null
+      );
+  }
+
+  getSessionWithUser(tokenHash: string): { sessionId: string; user: AuthUserRecord } | null {
+    const row = this.db
+      .prepare(`
+        SELECT s.id as session_id, s.expires_at, u.*
+        FROM sessions s
+        INNER JOIN users u ON u.id = s.user_id
+        WHERE s.token_hash = ?
+        LIMIT 1
+      `)
+      .get(tokenHash) as Record<string, unknown> | undefined;
+    if (!row) return null;
+    const expiresAt = String(row.expires_at);
+    if (Number.isNaN(Date.parse(expiresAt)) || Date.parse(expiresAt) <= Date.now()) {
+      this.db.prepare(`DELETE FROM sessions WHERE id = ?`).run(String(row.session_id));
+      return null;
+    }
+    return {
+      sessionId: String(row.session_id),
+      user: rowToUser(row),
+    };
+  }
+
+  deleteSessionByTokenHash(tokenHash: string): void {
+    this.db.prepare(`DELETE FROM sessions WHERE token_hash = ?`).run(tokenHash);
+  }
+
+  deleteOtherUserSessions(userId: string, keepSessionId: string): void {
+    this.db
+      .prepare(`DELETE FROM sessions WHERE user_id = ? AND id != ?`)
+      .run(userId, keepSessionId);
+  }
+
+  deleteExpiredSessions(): void {
+    this.db
+      .prepare(`DELETE FROM sessions WHERE expires_at <= ?`)
+      .run(new Date().toISOString());
+  }
+
   // Documents
   upsertDocument(doc: PolicyDocument): void {
     const stmt = this.db.prepare(`
@@ -197,8 +416,8 @@ export class PolicyDatabase {
         id, filename, original_name, title, origin, sha256, size_bytes,
         page_count, extracted_page_count, empty_pages_json, chunk_count,
         status, warnings_json, file_path, effective_date, category,
-        created_at, updated_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        created_at, updated_at, user_id
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `);
     stmt.run(
       doc.id,
@@ -218,13 +437,21 @@ export class PolicyDatabase {
       doc.effectiveDate,
       doc.category,
       doc.createdAt,
-      doc.updatedAt
+      doc.updatedAt,
+      doc.userId ?? null
     );
   }
 
-  listDocuments(): PolicyDocument[] {
-    const stmt = this.db.prepare(`SELECT * FROM documents ORDER BY origin ASC, created_at DESC`);
-    const rows = stmt.all() as Array<Record<string, unknown>>;
+  listDocuments(scope?: UserScope): PolicyDocument[] {
+    if (!scope || scope.isAdmin) {
+      const stmt = this.db.prepare(`SELECT * FROM documents ORDER BY origin ASC, created_at DESC`);
+      const rows = stmt.all() as Array<Record<string, unknown>>;
+      return rows.map(rowToDocument);
+    }
+    const stmt = this.db.prepare(
+      `SELECT * FROM documents WHERE origin = 'sample' OR user_id = ? ORDER BY origin ASC, created_at DESC`
+    );
+    const rows = stmt.all(scope.userId) as Array<Record<string, unknown>>;
     return rows.map(rowToDocument);
   }
 
@@ -338,8 +565,8 @@ export class PolicyDatabase {
         evidence_snapshot_json, referenced_document_ids_json, outdated,
         outdated_reason, model, embedding_model, prompt_version, latency_ms,
         retrieval_latency_ms, llm_latency_ms, retry_count, error_message,
-        sub_queries_json, is_formal_approval_gap
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        sub_queries_json, is_formal_approval_gap, user_id
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `);
     stmt.run(
       record.id,
@@ -364,13 +591,27 @@ export class PolicyDatabase {
       record.retryCount,
       record.errorMessage,
       JSON.stringify(record.subQueries),
-      record.isFormalApprovalGap ? 1 : 0
+      record.isFormalApprovalGap ? 1 : 0,
+      record.userId ?? null
     );
   }
 
-  listAssessments(filters?: { search?: string; verdict?: string; outdated?: string }): AssessmentRecord[] {
+  listAssessments(
+    filters?: { search?: string; verdict?: string; outdated?: string },
+    scope?: UserScope
+  ): AssessmentRecord[] {
     const clauses: string[] = [];
     const params: Array<string | number> = [];
+
+    if (scope) {
+      if (scope.isAdmin) {
+        clauses.push('(user_id = ? OR user_id IS NULL)');
+        params.push(scope.userId);
+      } else {
+        clauses.push('user_id = ?');
+        params.push(scope.userId);
+      }
+    }
 
     if (filters?.verdict && ['Compliant', 'Non-Compliant', 'Requires Approval'].includes(filters.verdict)) {
       clauses.push('verdict = ?');
@@ -393,10 +634,15 @@ export class PolicyDatabase {
     return rows.map(rowToAssessment);
   }
 
-  getAssessmentById(id: string): AssessmentRecord | null {
+  getAssessmentById(id: string, scope?: UserScope): AssessmentRecord | null {
     const stmt = this.db.prepare(`SELECT * FROM assessments WHERE id = ?`);
     const row = stmt.get(id) as Record<string, unknown> | undefined;
-    return row ? rowToAssessment(row) : null;
+    if (!row) return null;
+    const record = rowToAssessment(row);
+    if (scope && !scope.isAdmin && record.userId !== scope.userId) {
+      return null;
+    }
+    return record;
   }
 
   markAssessmentsOutdatedForDocument(documentId: string, reason: string): number {
@@ -479,6 +725,22 @@ function rowToDocument(row: Record<string, unknown>): PolicyDocument {
     category: String(row.category),
     createdAt: String(row.created_at),
     updatedAt: String(row.updated_at),
+    userId: row.user_id ? String(row.user_id) : null,
+  };
+}
+
+function rowToUser(row: Record<string, unknown>): AuthUserRecord {
+  return {
+    id: String(row.id),
+    fullName: String(row.full_name),
+    email: row.email ? String(row.email) : null,
+    phone: row.phone ? String(row.phone) : null,
+    organization: row.organization ? String(row.organization) : null,
+    role: String(row.role) === 'admin' ? 'admin' : 'member',
+    passwordHash: String(row.password_hash),
+    createdAt: String(row.created_at),
+    updatedAt: String(row.updated_at),
+    lastLoginAt: row.last_login_at ? String(row.last_login_at) : null,
   };
 }
 
@@ -527,6 +789,7 @@ function rowToAssessment(row: Record<string, unknown>): AssessmentRecord {
     errorMessage: row.error_message ? String(row.error_message) : null,
     subQueries: safeJsonParse<string[]>(row.sub_queries_json, []),
     isFormalApprovalGap: Number(row.is_formal_approval_gap) === 1,
+    userId: row.user_id ? String(row.user_id) : null,
   };
 }
 

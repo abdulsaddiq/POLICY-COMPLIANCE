@@ -19,12 +19,12 @@
   --pg-bg: #FAF7F2;
   --pg-bg-secondary: #F1ECE3;
 
-  /* Tactile Paper Sheets & Elevated Surfaces */
-  --pg-glass: rgba(255, 253, 249, 0.90);
-  --pg-glass-strong: rgba(255, 254, 251, 0.96);
-  --pg-surface: #FFFDF9;
-  --pg-surface-elevated: #FFFFFF;
-  --pg-surface-input: #F6F2EB;
+  /* Optical Liquid Glass Surfaces — Warm Ivory Tint */
+  --pg-glass: rgba(255, 252, 246, 0.42);
+  --pg-glass-strong: rgba(255, 253, 249, 0.52);
+  --pg-surface: rgba(255, 253, 249, 0.66);
+  --pg-surface-elevated: rgba(255, 254, 251, 0.78);
+  --pg-surface-input: rgba(250, 245, 238, 0.58);
   --pg-sidebar: #F2ECE2;
 
   /* Primary Ink — Deep Slate Cobalt */
@@ -37,43 +37,50 @@
   --pg-accent: #C8553D;
   --pg-accent-dark: #A63F29;
   --pg-accent-fg: #FFFDF9;
-  --pg-accent-soft: rgba(200, 85, 61, 0.11);
-  --pg-primary-soft: rgba(27, 73, 101, 0.09);
+  --pg-accent-soft: rgba(200, 85, 61, 0.14);
+  --pg-primary-soft: rgba(27, 73, 101, 0.11);
   --pg-focus: #C8553D;
 
   /* Editorial Ink Typography */
   --pg-text-primary: #1E1916;
-  --pg-text-secondary: #554C44;
-  --pg-text-muted: #70655B;
+  --pg-text-secondary: #4E443C;
+  --pg-text-muted: #6A5D53;
 
-  /* Warm Biscuit Hairlines & Rules */
-  --pg-border: rgba(30, 25, 22, 0.11);
+  /* Liquid Glass Specular Borders */
+  --pg-border: rgba(255, 255, 255, 0.78);
   --pg-border-subtle: rgba(30, 25, 22, 0.09);
-  --pg-border-strong: rgba(30, 25, 22, 0.18);
-  --pg-divider: rgba(30, 25, 22, 0.09);
+  --pg-border-strong: rgba(255, 255, 255, 0.88);
+  --pg-divider: rgba(30, 25, 22, 0.085);
 
-  /* Paper Dot Grain & Subtle Sunlight Vignette */
-  --pg-dot-color: rgba(30, 25, 22, 0.048);
-  --pg-glow-warm: rgba(200, 85, 61, 0.085);
-  --pg-glow-ochre: rgba(212, 154, 42, 0.075);
-  --pg-glow-ink: rgba(27, 73, 101, 0.06);
+  /* Paper Dot Grain & Luminous Warm Fluid Light Field */
+  --pg-dot-color: rgba(30, 25, 22, 0.028);
+  --pg-glow-warm: rgba(232, 120, 86, 0.44);
+  --pg-glow-ochre: rgba(242, 192, 92, 0.38);
+  --pg-glow-sage: rgba(114, 184, 148, 0.32);
+  --pg-glow-ink: rgba(94, 148, 182, 0.32);
 
-  /* Tactile Grounded Shadows (Warm Umber, never cold grey) */
+  /* Liquid Glass Lens Shadows & Dual Specular Refraction Rims */
   --pg-shadow-glass:
-    0 2px 6px rgba(30, 25, 22, 0.04),
-    0 12px 28px -8px rgba(48, 36, 26, 0.09),
-    inset 0 1px 0 rgba(255, 255, 255, 0.9);
+    0 8px 30px -10px rgba(48, 34, 22, 0.13),
+    0 2px 8px rgba(48, 34, 22, 0.05),
+    inset 0 1.5px 0 rgba(255, 255, 255, 0.94),
+    inset 1px 0 0 rgba(255, 255, 255, 0.56),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.34);
   --pg-shadow-elevated:
-    0 4px 10px rgba(30, 25, 22, 0.05),
-    0 18px 36px -10px rgba(48, 36, 26, 0.13),
-    inset 0 1px 0 rgba(255, 255, 255, 0.95);
+    0 18px 48px -14px rgba(48, 34, 22, 0.19),
+    0 4px 12px rgba(48, 34, 22, 0.06),
+    inset 0 1.5px 0 rgba(255, 255, 255, 0.98),
+    inset 1px 0 0 rgba(255, 255, 255, 0.62),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.32);
   --pg-shadow-nav:
-    0 2px 8px rgba(30, 25, 22, 0.05),
-    0 12px 28px -6px rgba(48, 36, 26, 0.10),
-    inset 0 1px 0 rgba(255, 255, 255, 0.92);
+    0 12px 38px -10px rgba(48, 34, 22, 0.18),
+    0 2px 10px rgba(48, 34, 22, 0.06),
+    inset 0 1.5px 0 rgba(255, 255, 255, 0.96),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.40);
   --pg-shadow-modal:
-    0 28px 70px -12px rgba(24, 18, 14, 0.28),
-    inset 0 1px 0 rgba(255, 255, 255, 0.9);
+    0 34px 88px -16px rgba(28, 20, 14, 0.32),
+    inset 0 1.5px 0 rgba(255, 255, 255, 0.96),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.28);
   --pg-shadow-press:
     0 1px 2px rgba(30, 25, 22, 0.08);
   --pg-shadow-btn:
@@ -140,60 +147,69 @@
   --pg-bg: #171412;
   --pg-bg-secondary: #1E1A17;
 
-  /* Elevated Walnut Paper Surfaces */
-  --pg-glass: rgba(34, 30, 27, 0.90);
-  --pg-glass-strong: rgba(38, 33, 29, 0.96);
-  --pg-surface: #211D1A;
-  --pg-surface-elevated: #28231F;
-  --pg-surface-input: #1A1614;
+  /* Optical Smoked Walnut Liquid Glass Surfaces */
+  --pg-glass: rgba(46, 38, 32, 0.36);
+  --pg-glass-strong: rgba(50, 42, 36, 0.44);
+  --pg-surface: rgba(40, 34, 29, 0.62);
+  --pg-surface-elevated: rgba(54, 46, 40, 0.76);
+  --pg-surface-input: rgba(20, 16, 14, 0.48);
   --pg-sidebar: #13110F;
 
-  /* Primary Ink — Sky Cerulean */
-  --pg-primary: #73B4DC;
-  --pg-primary-hover: #8DC5E7;
-  --pg-primary-pressed: #599FC9;
-  --pg-primary-fg: #101E28;
+  /* Primary Ink — Muted Coastal Sky (harmonized with warm espresso) */
+  --pg-primary: #6DA9CE;
+  --pg-primary-hover: #82BADB;
+  --pg-primary-pressed: #5490B5;
+  --pg-primary-fg: #0F1D26;
 
   /* Tactile Warm Accent — Terracotta Coral */
   --pg-accent: #E67B60;
   --pg-accent-dark: #F09881;
   --pg-accent-fg: #1C110E;
-  --pg-accent-soft: rgba(230, 123, 96, 0.16);
-  --pg-primary-soft: rgba(115, 180, 220, 0.14);
+  --pg-accent-soft: rgba(230, 123, 96, 0.20);
+  --pg-primary-soft: rgba(109, 169, 206, 0.18);
   --pg-focus: #E67B60;
 
   /* Cream Typography */
-  --pg-text-primary: #F5EFE6;
-  --pg-text-secondary: #C6BBB0;
-  --pg-text-muted: #9D9184;
+  --pg-text-primary: #F7F1E9;
+  --pg-text-secondary: #D4C8BB;
+  --pg-text-muted: #AD9F91;
 
-  /* Warm Hairlines */
-  --pg-border: rgba(245, 239, 230, 0.12);
-  --pg-border-subtle: rgba(245, 239, 230, 0.10);
-  --pg-border-strong: rgba(245, 239, 230, 0.21);
-  --pg-divider: rgba(245, 239, 230, 0.09);
+  /* Warm Champagne Liquid Glass Rims */
+  --pg-border: rgba(255, 244, 228, 0.22);
+  --pg-border-subtle: rgba(255, 244, 228, 0.12);
+  --pg-border-strong: rgba(255, 246, 232, 0.30);
+  --pg-divider: rgba(255, 244, 228, 0.11);
 
-  /* Paper Dot Grain & Subtle Warm Lamp Light */
-  --pg-dot-color: rgba(245, 239, 230, 0.045);
-  --pg-glow-warm: rgba(230, 123, 96, 0.11);
-  --pg-glow-ochre: rgba(242, 189, 87, 0.07);
-  --pg-glow-ink: rgba(115, 180, 220, 0.08);
+  /* Paper Dot Grain & Rich Candlelit Amber/Terracotta/Sage/Slate Light Field */
+  --pg-dot-color: rgba(245, 239, 230, 0.028);
+  --pg-glow-warm: rgba(228, 114, 82, 0.42);
+  --pg-glow-ochre: rgba(238, 178, 72, 0.32);
+  --pg-glow-sage: rgba(86, 172, 130, 0.26);
+  --pg-glow-ink: rgba(82, 146, 188, 0.32);
 
-  /* Shadows */
+  /* Smoked Liquid Glass Lens Shadows & Dual Specular Rims */
   --pg-shadow-glass:
-    0 2px 8px rgba(0, 0, 0, 0.28),
-    0 14px 32px -10px rgba(0, 0, 0, 0.45),
-    inset 0 1px 0 rgba(255, 248, 238, 0.06);
+    0 12px 36px -12px rgba(0, 0, 0, 0.56),
+    0 2px 10px rgba(0, 0, 0, 0.28),
+    inset 0 1.25px 0 rgba(255, 246, 232, 0.26),
+    inset 1px 0 0 rgba(255, 244, 228, 0.12),
+    inset 0 -1px 0 rgba(255, 240, 220, 0.06),
+    inset 0 0 24px rgba(255, 230, 200, 0.035);
   --pg-shadow-elevated:
-    0 6px 14px rgba(0, 0, 0, 0.34),
-    0 22px 44px -12px rgba(0, 0, 0, 0.56),
-    inset 0 1px 0 rgba(255, 248, 238, 0.09);
+    0 20px 54px -14px rgba(0, 0, 0, 0.66),
+    0 4px 14px rgba(0, 0, 0, 0.34),
+    inset 0 1.5px 0 rgba(255, 248, 236, 0.32),
+    inset 1px 0 0 rgba(255, 244, 228, 0.14),
+    inset 0 -1px 0 rgba(255, 240, 220, 0.07),
+    inset 0 0 28px rgba(255, 232, 204, 0.045);
   --pg-shadow-nav:
-    0 6px 24px rgba(0, 0, 0, 0.38),
-    inset 0 1px 0 rgba(255, 248, 238, 0.08);
+    0 14px 42px -10px rgba(0, 0, 0, 0.58),
+    inset 0 1.5px 0 rgba(255, 248, 236, 0.30),
+    inset 0 -1px 0 rgba(255, 240, 220, 0.08);
   --pg-shadow-modal:
-    0 32px 80px -12px rgba(0, 0, 0, 0.72),
-    inset 0 1px 0 rgba(255, 248, 238, 0.09);
+    0 36px 92px -16px rgba(0, 0, 0, 0.80),
+    inset 0 1.5px 0 rgba(255, 248, 236, 0.32),
+    inset 0 -1px 0 rgba(255, 240, 220, 0.08);
   --pg-shadow-press:
     0 1px 2px rgba(0, 0, 0, 0.35);
   --pg-shadow-btn:
@@ -285,30 +301,104 @@
 }
 
 /* =========================================================
-   WARM ARCHITECTURAL PAPER CANVAS (NO AI-SLOP NEON ORBS)
+   WARM SUNLIT PAPER & ORGANIC GLASS WASH CANVAS
+   Terracotta peach, sunlit marigold, sage mist & slate ink
+   (Zero cold neon/purple/cyan AI-slop orbs)
    ========================================================= */
 .pg-paper-canvas {
   position: fixed;
   inset: 0;
   z-index: 0;
   pointer-events: none;
+  overflow: hidden;
   background-color: var(--pg-bg);
   background-image:
-    radial-gradient(ellipse 75% 55% at 8% -4%, var(--pg-glow-warm) 0%, transparent 62%),
-    radial-gradient(ellipse 60% 48% at 94% 6%, var(--pg-glow-ochre) 0%, transparent 60%),
-    radial-gradient(ellipse 65% 55% at 75% 100%, var(--pg-glow-ink) 0%, transparent 65%),
     radial-gradient(circle, var(--pg-dot-color) 1px, transparent 1px);
-  background-size: 100% 100%, 100% 100%, 100% 100%, 26px 26px;
+  background-size: 28px 28px;
   transition: background-color 320ms var(--ease-liquid);
 }
 
+.pg-paper-canvas::before,
+.pg-paper-canvas::after {
+  content: '';
+  position: absolute;
+  border-radius: 9999px;
+  pointer-events: none;
+  filter: blur(76px);
+  will-change: transform;
+}
+
+.pg-paper-canvas::before {
+  width: 78vmax;
+  height: 62vmax;
+  top: -12vmax;
+  left: -8vmax;
+  background:
+    radial-gradient(circle at 28% 36%, var(--pg-glow-warm) 0%, transparent 56%),
+    radial-gradient(circle at 72% 48%, var(--pg-glow-ochre) 0%, transparent 54%);
+  animation: pg-wash-drift-a 20s ease-in-out infinite alternate;
+}
+
+.pg-paper-canvas::after {
+  width: 74vmax;
+  height: 60vmax;
+  bottom: -14vmax;
+  right: -6vmax;
+  background:
+    radial-gradient(circle at 38% 42%, var(--pg-glow-sage) 0%, transparent 56%),
+    radial-gradient(circle at 76% 64%, var(--pg-glow-ink) 0%, transparent 58%);
+  animation: pg-wash-drift-b 24s ease-in-out infinite alternate;
+}
+
+@keyframes pg-wash-drift-a {
+  0% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  100% {
+    transform: translate3d(6vw, 5vh, 0) scale(1.09);
+  }
+}
+
+@keyframes pg-wash-drift-b {
+  0% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  100% {
+    transform: translate3d(-6vw, -5vh, 0) scale(1.10);
+  }
+}
+
+@keyframes pg-float-card {
+  0%, 100% {
+    transform: translateY(0px);
+  }
+  50% {
+    transform: translateY(-6px);
+  }
+}
+
+.pg-float-slow {
+  animation: pg-float-card 7s ease-in-out infinite;
+}
+
+.pg-float-slow-alt {
+  animation: pg-float-card 8.5s ease-in-out 1.4s infinite;
+}
+
 /* =========================================================
-   TACTILE PAPER & STUDIO SURFACES
+   TRUE OPTICAL LIQUID GLASS SURFACES
+   Multi-stop glossy refraction + dual specular lens rims
    ========================================================= */
 .pg-glass {
-  background: var(--pg-glass);
-  backdrop-filter: blur(14px);
-  -webkit-backdrop-filter: blur(14px);
+  background:
+    linear-gradient(
+      145deg,
+      rgba(255, 255, 255, 0.56) 0%,
+      var(--pg-glass) 42%,
+      rgba(255, 250, 242, 0.30) 100%
+    );
+  backdrop-filter: blur(26px) saturate(185%) brightness(1.04);
+  -webkit-backdrop-filter: blur(26px) saturate(185%) brightness(1.04);
   border: 1px solid var(--pg-border);
   box-shadow: var(--pg-shadow-glass);
   transition:
@@ -317,11 +407,29 @@
     box-shadow 220ms var(--ease-liquid);
 }
 
+.dark .pg-glass {
+  background:
+    linear-gradient(
+      145deg,
+      rgba(255, 242, 224, 0.10) 0%,
+      var(--pg-glass) 42%,
+      rgba(28, 22, 18, 0.34) 100%
+    );
+  backdrop-filter: blur(28px) saturate(190%) brightness(1.12);
+  -webkit-backdrop-filter: blur(28px) saturate(190%) brightness(1.12);
+}
+
 .pg-glass-nav {
-  background: rgba(255, 253, 249, 0.88);
-  backdrop-filter: blur(18px);
-  -webkit-backdrop-filter: blur(18px);
-  border: 1px solid var(--pg-border-strong);
+  background:
+    linear-gradient(
+      180deg,
+      rgba(255, 255, 255, 0.68) 0%,
+      rgba(255, 252, 246, 0.42) 55%,
+      rgba(255, 250, 242, 0.34) 100%
+    );
+  backdrop-filter: blur(30px) saturate(195%) brightness(1.05);
+  -webkit-backdrop-filter: blur(30px) saturate(195%) brightness(1.05);
+  border: 1px solid rgba(255, 255, 255, 0.86);
   box-shadow: var(--pg-shadow-nav);
   transition:
     background-color 240ms var(--ease-liquid),
@@ -330,20 +438,67 @@
 }
 
 .dark .pg-glass-nav {
-  background: rgba(28, 24, 21, 0.88);
-  border: 1px solid rgba(245, 239, 230, 0.14);
+  background:
+    linear-gradient(
+      180deg,
+      rgba(255, 244, 228, 0.14) 0%,
+      rgba(42, 35, 30, 0.42) 55%,
+      rgba(28, 23, 20, 0.38) 100%
+    );
+  backdrop-filter: blur(30px) saturate(195%) brightness(1.14);
+  -webkit-backdrop-filter: blur(30px) saturate(195%) brightness(1.14);
+  border: 1px solid rgba(255, 244, 228, 0.24);
 }
 
 .pg-glass-panel {
-  background: var(--pg-glass-strong);
-  border: 1px solid var(--pg-border-strong);
+  background:
+    linear-gradient(
+      152deg,
+      rgba(255, 255, 255, 0.66) 0%,
+      var(--pg-glass-strong) 44%,
+      rgba(255, 250, 242, 0.36) 100%
+    );
+  backdrop-filter: blur(30px) saturate(190%) brightness(1.04);
+  -webkit-backdrop-filter: blur(30px) saturate(190%) brightness(1.04);
+  border: 1px solid var(--pg-border);
   box-shadow: var(--pg-shadow-elevated);
 }
 
+.dark .pg-glass-panel {
+  background:
+    linear-gradient(
+      152deg,
+      rgba(255, 242, 224, 0.13) 0%,
+      var(--pg-glass-strong) 42%,
+      rgba(26, 21, 17, 0.40) 100%
+    );
+  backdrop-filter: blur(32px) saturate(195%) brightness(1.12);
+  -webkit-backdrop-filter: blur(32px) saturate(195%) brightness(1.12);
+}
+
 .pg-glass-modal {
-  background: var(--pg-surface-elevated);
-  border: 1px solid var(--pg-border-strong);
+  background:
+    linear-gradient(
+      160deg,
+      rgba(255, 255, 255, 0.88) 0%,
+      rgba(255, 252, 246, 0.78) 100%
+    );
+  backdrop-filter: blur(32px) saturate(185%);
+  -webkit-backdrop-filter: blur(32px) saturate(185%);
+  border: 1px solid var(--pg-border);
   box-shadow: var(--pg-shadow-modal);
+}
+
+.dark .pg-glass-modal {
+  background:
+    linear-gradient(
+      160deg,
+      rgba(56, 46, 39, 0.86) 0%,
+      rgba(32, 26, 22, 0.82) 100%
+    );
+  backdrop-filter: blur(32px) saturate(185%);
+  -webkit-backdrop-filter: blur(32px) saturate(185%);
+  border: 1px solid rgba(255, 244, 228, 0.24);
 }
 
 /* Compatibility surfaces for technical pages */
@@ -400,34 +555,56 @@
 }
 
 .pg-btn-primary {
-  background-color: var(--pg-primary);
+  background: linear-gradient(180deg, color-mix(in srgb, var(--pg-primary) 92%, white 14%) 0%, var(--pg-primary) 100%);
   color: var(--pg-primary-fg);
-  box-shadow: var(--pg-shadow-btn);
+  border: 1px solid rgba(255, 255, 255, 0.24);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.36),
+    var(--pg-shadow-btn);
+}
+
+.dark .pg-btn-primary {
+  background: linear-gradient(180deg, rgba(230, 123, 96, 0.92) 0%, rgba(196, 86, 60, 0.92) 100%);
+  color: #FFF8F2;
+  border: 1px solid rgba(255, 224, 210, 0.36);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 236, 224, 0.42),
+    0 10px 24px -8px rgba(200, 85, 61, 0.48);
 }
 
 .pg-btn-primary:hover:not(:disabled) {
-  background-color: var(--pg-primary-hover);
+  filter: brightness(1.06);
   box-shadow:
-    0 4px 0 rgba(14, 43, 62, 0.28),
-    0 10px 22px -6px rgba(27, 73, 101, 0.30);
+    inset 0 1px 0 rgba(255, 255, 255, 0.44),
+    0 12px 26px -8px rgba(27, 73, 101, 0.34);
+}
+
+.dark .pg-btn-primary:hover:not(:disabled) {
+  box-shadow:
+    inset 0 1px 0 rgba(255, 238, 228, 0.52),
+    0 14px 28px -8px rgba(200, 85, 61, 0.56);
 }
 
 .pg-btn-primary:active:not(:disabled) {
-  background-color: var(--pg-primary-pressed);
+  filter: brightness(0.96);
   box-shadow: var(--pg-shadow-press);
 }
 
 .pg-btn-accent {
-  background-color: var(--pg-accent);
+  background: linear-gradient(180deg, color-mix(in srgb, var(--pg-accent) 88%, white 18%) 0%, var(--pg-accent) 100%);
   color: var(--pg-accent-fg);
-  box-shadow: var(--pg-shadow-terracotta);
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.38),
+    var(--pg-shadow-terracotta);
 }
 
 .pg-btn-accent:hover:not(:disabled) {
-  background-color: var(--pg-accent-dark);
+  filter: brightness(1.05);
 }
 
 .pg-btn-accent:active:not(:disabled) {
+  filter: brightness(0.95);
   box-shadow: var(--pg-shadow-press);
 }
 
@@ -778,6 +955,10 @@
 
 /* Respect reduced-motion preferences globally */
 @media (prefers-reduced-motion: reduce) {
+  .pg-paper-canvas::before,
+  .pg-paper-canvas::after,
+  .pg-float-slow,
+  .pg-float-slow-alt,
   .pg-scan-surface::after,
   .pg-scan-line::after,
   .pg-animate-page,

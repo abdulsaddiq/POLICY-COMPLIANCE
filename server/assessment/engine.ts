@@ -47,7 +47,7 @@ export class ComplianceEngine {
     return this.ai;
   }
 
-  async assessProposal(rawProposal: string, options?: { persist?: boolean }): Promise<PipelineTrace> {
+  async assessProposal(rawProposal: string, options?: { persist?: boolean; userId?: string | null }): Promise<PipelineTrace> {
     const totalStart = Date.now();
     const persist = options?.persist !== false;
 
@@ -169,6 +169,7 @@ export class ComplianceEngine {
         errorMessage: null,
         subQueries,
         isFormalApprovalGap,
+        userId: options?.userId ?? null,
       };
       this.db.saveAssessment(record);
       this.db.log('info', 'assessment', `Completed assessment ${savedAssessmentId}: ${finalOutput.verdict}`, {

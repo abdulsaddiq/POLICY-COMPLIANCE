@@ -23,6 +23,30 @@ export interface PolicyDocument {
   category: string;
   createdAt: string;
   updatedAt: string;
+  userId?: string | null;
+}
+
+export type UserRole = 'admin' | 'member';
+
+export interface AuthUser {
+  id: string;
+  fullName: string;
+  email: string | null;
+  phone: string | null;
+  organization: string | null;
+  role: UserRole;
+  createdAt: string;
+  updatedAt: string;
+  lastLoginAt: string | null;
+}
+
+export interface AuthUserRecord extends AuthUser {
+  passwordHash: string;
+}
+
+export interface UserScope {
+  userId: string;
+  isAdmin: boolean;
 }
 
 export interface PolicyChunk {
@@ -126,6 +150,7 @@ export interface AssessmentRecord {
   errorMessage: string | null;
   subQueries: string[];
   isFormalApprovalGap: boolean;
+  userId?: string | null;
 }
 
 export interface PipelineTrace {

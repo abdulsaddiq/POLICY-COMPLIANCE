@@ -1,11 +1,34 @@
 import 'dotenv/config';
 import express, { type Request, type Response, type NextFunction } from 'express';
 import multer from 'multer';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { createServer as createViteServer } from 'vite';
 import { ensureStorageDirs, loadSettings, resolveSafeChildPath, sanitizeFilename, validateStartupConfig } from './server/config/settings';
 import { PolicyDatabase } from './server/database/db';
+import {
+  buildClearSessionCookie,
+  buildSessionCookie,
+  createRateLimiter,
+  detectIdentifier,
+  formatPhoneSuffix,
+  generateSessionToken,
+  hashPassword,
+  hashSessionToken,
+  normalizeEmail,
+  normalizePhone,
+  parseCookies,
+  SESSION_COOKIE_NAME,
+  SESSION_TTL_DEFAULT_SECONDS,
+  SESSION_TTL_REMEMBER_SECONDS,
+  toPublicUser,
+  validateFullName,
+  validateOrganization,
+  validatePassword,
+  verifyPassword,
+} from './server/auth/authService';
+import type { AuthUserRecord, UserScope } from './server/types';
 import { GeminiEmbedder } from './server/ingestion/embedder';
 import { PolicyIndexer } from './server/ingestion/indexer';
 import { ensureSamplePolicyFiles } from './server/ingestion/samplePolicies';
@@ -14,6 +37,13 @@ import { ComplianceEngine, sanitizeErrorMessage } from './server/assessment/engi
 import { PROMPT_VERSION } from './server/assessment/prompts';
 import { EVALUATION_SUITE, EXAMPLE_PROPOSALS } from './server/evaluation/testCases';
 import { EvaluationRunner } from './server/evaluation/runner';
+
+interface AuthenticatedRequest extends Request {
+  authUser?: AuthUserRecord;
+  authSessionId?: string;
+  authTokenHash?: string;
+  authSource?: 'cookie' | 'bearer';
+}
 
 function csvCell(value: unknown): string {
   const raw = String(value ?? '');
@@ -91,8 +121,326 @@ async function bootstrap() {
     db.log('error', 'startup', `Sample policy seeding failed: ${err instanceof Error ? err.message : String(err)}`);
   });
 
+  // Prune expired sessions on startup
+  db.deleteExpiredSessions();
+
   const app = express();
+  app.set('trust proxy', 1);
   app.use(express.json({ limit: '2mb' }));
+
+  const loginLimiter = createRateLimiter({ windowMs: 10 * 60 * 1000, maxAttempts: 15 });
+  const signupLimiter = createRateLimiter({ windowMs: 10 * 60 * 1000, maxAttempts: 12 });
+
+  function isSecureRequest(req: Request): boolean {
+    if (req.secure) return true;
+    const proto = String(req.headers['x-forwarded-proto'] || '').split(',')[0].trim().toLowerCase();
+    return proto === 'https';
+  }
+
+  function clientKey(req: Request, extra = ''): string {
+    const ip = String(req.ip || req.socket.remoteAddress || 'unknown');
+    return extra ? `${ip}:${extra}` : ip;
+  }
+
+  function passesCsrfCheck(req: Request): boolean {
+    const requestedWith = String(req.headers['x-requested-with'] || '');
+    if (requestedWith === 'PolicyGuard') return true;
+    const origin = req.headers.origin;
+    if (!origin) return false;
+    try {
+      const originHost = new URL(origin).host.toLowerCase();
+      const expectedHost = String(req.headers['x-forwarded-host'] || req.headers.host || '')
+        .split(',')[0]
+        .trim()
+        .toLowerCase();
+      return Boolean(expectedHost) && originHost === expectedHost;
+    } catch {
+      return false;
+    }
+  }
+
+  function resolveAuth(req: AuthenticatedRequest): boolean {
+    const authHeader = req.headers.authorization;
+    let rawToken = '';
+    let source: 'cookie' | 'bearer' = 'cookie';
+
+    if (typeof authHeader === 'string' && /^Bearer\s+/i.test(authHeader)) {
+      rawToken = authHeader.replace(/^Bearer\s+/i, '').trim();
+      source = 'bearer';
+    } else {
+      const cookies = parseCookies(req.headers.cookie);
+      rawToken = cookies[SESSION_COOKIE_NAME] || '';
+      source = 'cookie';
+    }
+
+    if (!rawToken || rawToken.length < 16 || rawToken.length > 256) return false;
+    const tokenHash = hashSessionToken(rawToken);
+    const hit = db.getSessionWithUser(tokenHash);
+    if (!hit) return false;
+
+    req.authUser = hit.user;
+    req.authSessionId = hit.sessionId;
+    req.authTokenHash = tokenHash;
+    req.authSource = source;
+    return true;
+  }
+
+  function requireAuth(req: AuthenticatedRequest, res: Response, next: NextFunction): void {
+    if (!resolveAuth(req) || !req.authUser) {
+      res.status(401).json({ error: 'Please sign in to continue.' });
+      return;
+    }
+    if (
+      req.authSource === 'cookie' &&
+      ['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method.toUpperCase()) &&
+      !passesCsrfCheck(req)
+    ) {
+      res.status(403).json({ error: 'Security check failed. Please refresh and try again.' });
+      return;
+    }
+    next();
+  }
+
+  function userScope(req: AuthenticatedRequest): UserScope {
+    return {
+      userId: req.authUser!.id,
+      isAdmin: req.authUser!.role === 'admin',
+    };
+  }
+
+  function issueSession(req: Request, res: Response, user: AuthUserRecord, rememberMe: boolean): string {
+    const token = generateSessionToken();
+    const tokenHash = hashSessionToken(token);
+    const maxAgeSec = rememberMe ? SESSION_TTL_REMEMBER_SECONDS : SESSION_TTL_DEFAULT_SECONDS;
+    const expiresAt = new Date(Date.now() + maxAgeSec * 1000).toISOString();
+    const sessionId = `sess_${crypto.randomBytes(12).toString('hex')}`;
+    db.createSession({
+      id: sessionId,
+      tokenHash,
+      userId: user.id,
+      expiresAt,
+      userAgent: typeof req.headers['user-agent'] === 'string' ? req.headers['user-agent'] : null,
+    });
+    res.setHeader('Set-Cookie', buildSessionCookie(token, maxAgeSec, isSecureRequest(req)));
+    return token;
+  }
+
+  // Public health endpoint (no sensitive internals)
+  app.get('/api/health', (_req: Request, res: Response) => {
+    res.json({ ok: true });
+  });
+
+  // Auth routes
+  app.get('/api/auth/me', (req: AuthenticatedRequest, res: Response) => {
+    const hasUsers = db.countUsers() > 0;
+    if (resolveAuth(req) && req.authUser) {
+      res.json({ user: toPublicUser(req.authUser), hasUsers });
+      return;
+    }
+    res.json({ user: null, hasUsers });
+  });
+
+  app.post('/api/auth/signup', (req: Request, res: Response) => {
+    const ipLimit = signupLimiter.check(clientKey(req, 'signup'));
+    if (!ipLimit.allowed) {
+      res.status(429).json({
+        error: `Too many sign-up attempts. Please wait ${ipLimit.retryAfterSec} seconds and try again.`,
+      });
+      return;
+    }
+
+    const nameCheck = validateFullName(req.body?.fullName);
+    if (!nameCheck.valid) {
+      res.status(400).json({ error: nameCheck.error });
+      return;
+    }
+
+    const rawEmail = typeof req.body?.email === 'string' ? req.body.email.trim() : '';
+    const rawPhone = typeof req.body?.phone === 'string' ? req.body.phone.trim() : '';
+    const email = rawEmail ? normalizeEmail(rawEmail) : null;
+    const phone = rawPhone ? normalizePhone(rawPhone) : null;
+
+    if (rawEmail && !email) {
+      res.status(400).json({ error: 'Please enter a valid email address.' });
+      return;
+    }
+    if (rawPhone && !phone) {
+      res.status(400).json({ error: 'Please enter a valid phone number (7 to 15 digits).' });
+      return;
+    }
+    if (!email && !phone) {
+      res.status(400).json({ error: 'Enter at least an email address or a phone number to create your account.' });
+      return;
+    }
+
+    const passwordCheck = validatePassword(req.body?.password);
+    if (!passwordCheck.valid) {
+      res.status(400).json({ error: passwordCheck.error });
+      return;
+    }
+
+    if (email && db.getUserByEmail(email)) {
+      res.status(409).json({ error: 'An account with this email already exists. Try signing in instead.' });
+      return;
+    }
+
+    const phoneSuffix = phone ? formatPhoneSuffix(phone) : null;
+    if (phone && db.getUserByPhone(phone, phoneSuffix || undefined)) {
+      res.status(409).json({ error: 'An account with this phone number already exists. Try signing in instead.' });
+      return;
+    }
+
+    const isFirstUser = db.countUsers() === 0;
+    const userId = `usr_${crypto.randomBytes(10).toString('hex')}`;
+    const user = db.createUser({
+      id: userId,
+      fullName: nameCheck.value,
+      email,
+      phone,
+      phoneSuffix,
+      role: isFirstUser ? 'admin' : 'member',
+      organization: validateOrganization(req.body?.organization),
+      passwordHash: hashPassword(req.body.password),
+    });
+
+    db.log('info', 'auth', `New account registered (${user.role})`, {
+      userId: user.id,
+      hasEmail: Boolean(user.email),
+      hasPhone: Boolean(user.phone),
+    });
+
+    const rememberMe = req.body?.rememberMe !== false;
+    const token = issueSession(req, res, user, rememberMe);
+    res.status(201).json({ user: toPublicUser(user), token });
+  });
+
+  app.post('/api/auth/login', (req: Request, res: Response) => {
+    const rawIdentifier = req.body?.identifier;
+    const parsed = detectIdentifier(rawIdentifier);
+    const key = clientKey(req, `login:${parsed.value || 'invalid'}`);
+    const limit = loginLimiter.check(key);
+    if (!limit.allowed) {
+      res.status(429).json({
+        error: `Too many sign-in attempts. Please wait ${limit.retryAfterSec} seconds and try again.`,
+      });
+      return;
+    }
+
+    const password = typeof req.body?.password === 'string' ? req.body.password : '';
+    if (parsed.type === 'invalid' || !parsed.value || !password) {
+      res.status(400).json({ error: 'Enter your email or phone number and password.' });
+      return;
+    }
+
+    const user =
+      parsed.type === 'email'
+        ? db.getUserByEmail(parsed.value)
+        : db.getUserByPhone(parsed.value, formatPhoneSuffix(parsed.value));
+
+    if (!user || !verifyPassword(password, user.passwordHash)) {
+      res.status(401).json({ error: 'Incorrect email, phone number, or password.' });
+      return;
+    }
+
+    loginLimiter.reset(key);
+    db.updateUserLastLogin(user.id);
+    const refreshed = db.getUserById(user.id) ?? user;
+    const rememberMe = req.body?.rememberMe !== false;
+    const token = issueSession(req, res, refreshed, rememberMe);
+    db.log('info', 'auth', `User signed in via ${parsed.type}`, { userId: refreshed.id });
+    res.json({ user: toPublicUser(refreshed), token });
+  });
+
+  app.post('/api/auth/logout', (req: AuthenticatedRequest, res: Response) => {
+    if (resolveAuth(req) && req.authTokenHash) {
+      db.deleteSessionByTokenHash(req.authTokenHash);
+    }
+    res.setHeader('Set-Cookie', buildClearSessionCookie(isSecureRequest(req)));
+    res.json({ ok: true });
+  });
+
+  app.patch('/api/auth/profile', requireAuth, (req: AuthenticatedRequest, res: Response) => {
+    const user = req.authUser!;
+    const nameCheck = validateFullName(req.body?.fullName ?? user.fullName);
+    if (!nameCheck.valid) {
+      res.status(400).json({ error: nameCheck.error });
+      return;
+    }
+
+    const rawEmail = typeof req.body?.email === 'string' ? req.body.email.trim() : '';
+    const rawPhone = typeof req.body?.phone === 'string' ? req.body.phone.trim() : '';
+    const email = rawEmail ? normalizeEmail(rawEmail) : null;
+    const phone = rawPhone ? normalizePhone(rawPhone) : null;
+
+    if (rawEmail && !email) {
+      res.status(400).json({ error: 'Please enter a valid email address.' });
+      return;
+    }
+    if (rawPhone && !phone) {
+      res.status(400).json({ error: 'Please enter a valid phone number (7 to 15 digits).' });
+      return;
+    }
+    if (!email && !phone) {
+      res.status(400).json({ error: 'Keep at least an email address or phone number on your account.' });
+      return;
+    }
+
+    if (email) {
+      const existing = db.getUserByEmail(email);
+      if (existing && existing.id !== user.id) {
+        res.status(409).json({ error: 'That email address is already linked to another account.' });
+        return;
+      }
+    }
+
+    const phoneSuffix = phone ? formatPhoneSuffix(phone) : null;
+    if (phone) {
+      const existing = db.getUserByPhone(phone, phoneSuffix || undefined);
+      if (existing && existing.id !== user.id) {
+        res.status(409).json({ error: 'That phone number is already linked to another account.' });
+        return;
+      }
+    }
+
+    const updated = db.updateUserProfile(user.id, {
+      fullName: nameCheck.value,
+      email,
+      phone,
+      phoneSuffix,
+      organization: validateOrganization(req.body?.organization),
+    });
+
+    if (!updated) {
+      res.status(404).json({ error: 'Account not found.' });
+      return;
+    }
+
+    res.json({ user: toPublicUser(updated) });
+  });
+
+  app.post('/api/auth/password', requireAuth, (req: AuthenticatedRequest, res: Response) => {
+    const user = req.authUser!;
+    const currentPassword = typeof req.body?.currentPassword === 'string' ? req.body.currentPassword : '';
+    const newPassword = req.body?.newPassword;
+
+    if (!currentPassword || !verifyPassword(currentPassword, user.passwordHash)) {
+      res.status(400).json({ error: 'Your current password is incorrect.' });
+      return;
+    }
+
+    const passwordCheck = validatePassword(newPassword);
+    if (!passwordCheck.valid) {
+      res.status(400).json({ error: passwordCheck.error });
+      return;
+    }
+
+    db.updateUserPassword(user.id, hashPassword(newPassword));
+    if (req.authSessionId) {
+      db.deleteOtherUserSessions(user.id, req.authSessionId);
+    }
+    db.log('info', 'auth', 'User changed password', { userId: user.id });
+    res.json({ ok: true });
+  });
 
   const upload = multer({
     storage: multer.memoryStorage(),
@@ -100,9 +448,10 @@ async function bootstrap() {
   });
 
   // Overview & config metadata (NO secrets ever returned)
-  app.get('/api/overview', (_req: Request, res: Response) => {
-    const docs = db.listDocuments();
-    const assessments = db.listAssessments();
+  app.get('/api/overview', requireAuth, (req: AuthenticatedRequest, res: Response) => {
+    const scope = userScope(req);
+    const docs = db.listDocuments(scope);
+    const assessments = db.listAssessments(undefined, scope);
     const latestEval = db.getLatestEvaluationRun();
     const consistency = db.checkConsistency();
     res.json({
@@ -143,20 +492,26 @@ async function bootstrap() {
     });
   });
 
+  function canAccessDocument(doc: { origin: string; userId?: string | null }, scope: UserScope): boolean {
+    if (scope.isAdmin || doc.origin === 'sample') return true;
+    return doc.userId === scope.userId;
+  }
+
   // Policies
-  app.get('/api/policies', (_req: Request, res: Response) => {
+  app.get('/api/policies', requireAuth, (req: AuthenticatedRequest, res: Response) => {
+    const scope = userScope(req);
     res.json({
-      documents: db.listDocuments(),
+      documents: db.listDocuments(scope),
       consistency: db.checkConsistency(),
       isSeeding,
     });
   });
 
   // Stream actual policy PDF safely (inline by default, attachment if ?download=1)
-  app.get('/api/policies/:id/file', (req: Request, res: Response) => {
+  app.get('/api/policies/:id/file', requireAuth, (req: AuthenticatedRequest, res: Response) => {
     const id = String(req.params.id || '');
     const doc = db.getDocumentById(id);
-    if (!doc) {
+    if (!doc || !canAccessDocument(doc, userScope(req))) {
       res.status(404).json({ error: 'Policy not found.' });
       return;
     }
@@ -188,10 +543,10 @@ async function bootstrap() {
   });
 
   // Read-only structured text preview grouped by page for universal mobile/iframe reading
-  app.get('/api/policies/:id/text', (req: Request, res: Response) => {
+  app.get('/api/policies/:id/text', requireAuth, (req: AuthenticatedRequest, res: Response) => {
     const id = String(req.params.id || '');
     const doc = db.getDocumentById(id);
-    if (!doc) {
+    if (!doc || !canAccessDocument(doc, userScope(req))) {
       res.status(404).json({ error: 'Policy not found.' });
       return;
     }
@@ -222,19 +577,21 @@ async function bootstrap() {
     });
   });
 
-  app.post('/api/policies/upload', upload.array('files', 12), async (req: Request, res: Response) => {
+  app.post('/api/policies/upload', requireAuth, upload.array('files', 12), async (req: AuthenticatedRequest, res: Response) => {
     const files = (req.files as Express.Multer.File[]) ?? [];
     if (files.length === 0) {
       res.status(400).json({ error: 'Select at least one PDF file to upload.' });
       return;
     }
 
+    const scope = userScope(req);
     const outcomes = [];
     for (const file of files) {
       const outcome = await indexer.ingestBuffer({
         buffer: file.buffer,
         originalName: file.originalname,
         origin: 'uploaded',
+        userId: scope.userId,
       });
       outcomes.push(outcome);
     }
@@ -242,17 +599,17 @@ async function bootstrap() {
     const hasSuccess = outcomes.some((o) => o.status === 'indexed' || o.status === 'partial');
     res.status(hasSuccess ? 200 : outcomes.every((o) => o.status === 'skipped_duplicate') ? 200 : 400).json({
       outcomes,
-      documents: db.listDocuments(),
+      documents: db.listDocuments(scope),
       consistency: db.checkConsistency(),
     });
   });
 
-  app.post('/api/policies/seed-samples', async (_req: Request, res: Response) => {
+  app.post('/api/policies/seed-samples', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
     try {
       const status = await seedSamplesIfNeeded(true);
       res.json({
         status,
-        documents: db.listDocuments(),
+        documents: db.listDocuments(userScope(req)),
         consistency: db.checkConsistency(),
       });
     } catch (err) {
@@ -260,8 +617,18 @@ async function bootstrap() {
     }
   });
 
-  app.post('/api/policies/:id/reindex', async (req: Request, res: Response) => {
+  app.post('/api/policies/:id/reindex', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
     const id = String(req.params.id || '');
+    const scope = userScope(req);
+    const doc = db.getDocumentById(id);
+    if (!doc || !canAccessDocument(doc, scope)) {
+      res.status(404).json({ error: 'Policy not found.' });
+      return;
+    }
+    if (doc.origin === 'sample' && !scope.isAdmin) {
+      res.status(403).json({ error: 'Only workspace admins can re-index shared sample policies.' });
+      return;
+    }
     const outcome = await indexer.reindexDocument(id);
     if (outcome.status === 'failed') {
       res.status(400).json({ error: outcome.message, outcome });
@@ -269,13 +636,23 @@ async function bootstrap() {
     }
     res.json({
       outcome,
-      documents: db.listDocuments(),
+      documents: db.listDocuments(scope),
       consistency: db.checkConsistency(),
     });
   });
 
-  app.delete('/api/policies/:id', (req: Request, res: Response) => {
+  app.delete('/api/policies/:id', requireAuth, (req: AuthenticatedRequest, res: Response) => {
     const id = String(req.params.id || '');
+    const scope = userScope(req);
+    const doc = db.getDocumentById(id);
+    if (!doc || !canAccessDocument(doc, scope)) {
+      res.status(404).json({ error: 'Policy not found.' });
+      return;
+    }
+    if (doc.origin === 'sample' && !scope.isAdmin) {
+      res.status(403).json({ error: 'Only workspace admins can remove shared sample policies.' });
+      return;
+    }
     const result = indexer.deleteDocument(id);
     if (!result.deleted) {
       res.status(404).json({ error: result.error || 'Policy not found.' });
@@ -285,16 +662,16 @@ async function bootstrap() {
       deleted: true,
       filename: result.filename,
       outdatedCount: result.outdatedCount,
-      documents: db.listDocuments(),
+      documents: db.listDocuments(scope),
       consistency: db.checkConsistency(),
     });
   });
 
   // Compliance check (persists snapshot in SQLite)
-  app.post('/api/assess', async (req: Request, res: Response) => {
+  app.post('/api/assess', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
     try {
       const proposal = req.body?.proposal;
-      const trace = await engine.assessProposal(proposal, { persist: true });
+      const trace = await engine.assessProposal(proposal, { persist: true, userId: req.authUser!.id });
       res.json(trace);
     } catch (err) {
       const status = (err as { statusCode?: number }).statusCode || 500;
@@ -304,11 +681,11 @@ async function bootstrap() {
   });
 
   // RAG pipeline interactive walkthrough (optionally non-persistent)
-  app.post('/api/pipeline/inspect', async (req: Request, res: Response) => {
+  app.post('/api/pipeline/inspect', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
     try {
       const proposal = req.body?.proposal;
       const persist = Boolean(req.body?.persist);
-      const trace = await engine.assessProposal(proposal, { persist });
+      const trace = await engine.assessProposal(proposal, { persist, userId: req.authUser!.id });
       res.json(trace);
     } catch (err) {
       const status = (err as { statusCode?: number }).statusCode || 500;
@@ -318,12 +695,15 @@ async function bootstrap() {
   });
 
   // History
-  app.get('/api/history/export.csv', (req: Request, res: Response) => {
-    const rows = db.listAssessments({
-      search: typeof req.query.search === 'string' ? req.query.search : undefined,
-      verdict: typeof req.query.verdict === 'string' ? req.query.verdict : undefined,
-      outdated: typeof req.query.outdated === 'string' ? req.query.outdated : undefined,
-    });
+  app.get('/api/history/export.csv', requireAuth, (req: AuthenticatedRequest, res: Response) => {
+    const rows = db.listAssessments(
+      {
+        search: typeof req.query.search === 'string' ? req.query.search : undefined,
+        verdict: typeof req.query.verdict === 'string' ? req.query.verdict : undefined,
+        outdated: typeof req.query.outdated === 'string' ? req.query.outdated : undefined,
+      },
+      userScope(req)
+    );
 
     const headers = [
       'id',
@@ -371,17 +751,20 @@ async function bootstrap() {
     res.send(csvLines.join('\n'));
   });
 
-  app.get('/api/history', (req: Request, res: Response) => {
-    const assessments = db.listAssessments({
-      search: typeof req.query.search === 'string' ? req.query.search : undefined,
-      verdict: typeof req.query.verdict === 'string' ? req.query.verdict : undefined,
-      outdated: typeof req.query.outdated === 'string' ? req.query.outdated : undefined,
-    });
+  app.get('/api/history', requireAuth, (req: AuthenticatedRequest, res: Response) => {
+    const assessments = db.listAssessments(
+      {
+        search: typeof req.query.search === 'string' ? req.query.search : undefined,
+        verdict: typeof req.query.verdict === 'string' ? req.query.verdict : undefined,
+        outdated: typeof req.query.outdated === 'string' ? req.query.outdated : undefined,
+      },
+      userScope(req)
+    );
     res.json({ assessments });
   });
 
-  app.get('/api/history/:id', (req: Request, res: Response) => {
-    const record = db.getAssessmentById(String(req.params.id || ''));
+  app.get('/api/history/:id', requireAuth, (req: AuthenticatedRequest, res: Response) => {
+    const record = db.getAssessmentById(String(req.params.id || ''), userScope(req));
     if (!record) {
       res.status(404).json({ error: 'Assessment record not found.' });
       return;
@@ -390,7 +773,7 @@ async function bootstrap() {
   });
 
   // Evaluation
-  app.get('/api/evaluation/suite', (_req: Request, res: Response) => {
+  app.get('/api/evaluation/suite', requireAuth, (_req: Request, res: Response) => {
     const counts = {
       Compliant: EVALUATION_SUITE.filter((c) => c.expectedVerdict === 'Compliant').length,
       'Non-Compliant': EVALUATION_SUITE.filter((c) => c.expectedVerdict === 'Non-Compliant').length,
@@ -412,7 +795,7 @@ async function bootstrap() {
     });
   });
 
-  app.post('/api/evaluation/run', async (req: Request, res: Response) => {
+  app.post('/api/evaluation/run', requireAuth, async (req: Request, res: Response) => {
     const docs = db.listDocuments();
     if (docs.length === 0 || db.countChunks() === 0) {
       res.status(409).json({ error: 'No indexed policies found. Seed or upload policy PDFs before running evaluation.' });
@@ -445,8 +828,12 @@ async function bootstrap() {
     }
   });
 
-  // Logs
-  app.get('/api/logs', (_req: Request, res: Response) => {
+  // Logs (admin-only)
+  app.get('/api/logs', requireAuth, (req: AuthenticatedRequest, res: Response) => {
+    if (req.authUser!.role !== 'admin') {
+      res.status(403).json({ error: 'Admin access required.' });
+      return;
+    }
     res.json({ logs: db.getRecentLogs(60) });
   });
 

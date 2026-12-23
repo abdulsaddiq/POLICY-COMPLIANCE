@@ -1,32 +1,125 @@
 import type {
   AssessmentRecord,
+  AuthMeResponse,
+  AuthResponse,
+  AuthUser,
+  ChangePasswordPayload,
   ConsistencyReport,
   EvaluationCase,
   EvaluationCaseResult,
   EvaluationRunRecord,
   IngestOutcome,
+  LoginPayload,
   OverviewResponse,
   PipelineTrace,
   PolicyDocument,
   PolicyTextResponse,
+  SignupPayload,
+  UpdateProfilePayload,
 } from '../types';
 
-async function parseJsonResponse<T>(res: Response): Promise<T> {
+// In-memory session token fallback (never stored in localStorage/sessionStorage).
+// Primary session persistence is via HttpOnly server cookie.
+let inMemoryToken: string | null = null;
+let onUnauthorizedHandler: (() => void) | null = null;
+
+export function setInMemoryAuthToken(token: string | null) {
+  inMemoryToken = token;
+}
+
+export function getInMemoryAuthToken(): string | null {
+  return inMemoryToken;
+}
+
+export function setUnauthorizedHandler(handler: (() => void) | null) {
+  onUnauthorizedHandler = handler;
+}
+
+function authFetch(input: string, init: RequestInit = {}): Promise<Response> {
+  const headers = new Headers(init.headers);
+  headers.set('X-Requested-With', 'PolicyGuard');
+  if (inMemoryToken && !headers.has('Authorization')) {
+    headers.set('Authorization', `Bearer ${inMemoryToken}`);
+  }
+  return fetch(input, {
+    ...init,
+    credentials: 'include',
+    headers,
+  });
+}
+
+async function parseJsonResponse<T>(res: Response, skipAuthRedirect = false): Promise<T> {
   const contentType = res.headers.get('content-type') || '';
   const data = contentType.includes('application/json') ? await res.json() : { error: await res.text() };
   if (!res.ok) {
+    if (res.status === 401 && !skipAuthRedirect) {
+      inMemoryToken = null;
+      onUnauthorizedHandler?.();
+    }
     throw new Error((data && typeof data.error === 'string' && data.error) || `Request failed (${res.status}).`);
   }
   return data as T;
 }
 
 export const api = {
+  // Authentication
+  authMe(): Promise<AuthMeResponse> {
+    return authFetch('/api/auth/me').then((r) => parseJsonResponse<AuthMeResponse>(r, true));
+  },
+
+  async signup(payload: SignupPayload): Promise<AuthResponse> {
+    const res = await authFetch('/api/auth/signup', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    const data = await parseJsonResponse<AuthResponse>(res, true);
+    if (data.token) setInMemoryAuthToken(data.token);
+    return data;
+  },
+
+  async login(payload: LoginPayload): Promise<AuthResponse> {
+    const res = await authFetch('/api/auth/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    const data = await parseJsonResponse<AuthResponse>(res, true);
+    if (data.token) setInMemoryAuthToken(data.token);
+    return data;
+  },
+
+  async logout(): Promise<void> {
+    try {
+      await authFetch('/api/auth/logout', { method: 'POST' });
+    } finally {
+      setInMemoryAuthToken(null);
+    }
+  },
+
+  updateProfile(payload: UpdateProfilePayload): Promise<{ user: AuthUser }> {
+    return authFetch('/api/auth/profile', {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }).then((r) => parseJsonResponse<{ user: AuthUser }>(r));
+  },
+
+  changePassword(payload: ChangePasswordPayload): Promise<{ ok: boolean }> {
+    return authFetch('/api/auth/password', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }).then((r) => parseJsonResponse<{ ok: boolean }>(r));
+  },
+
+  // Workspace data
   getOverview(): Promise<OverviewResponse> {
-    return fetch('/api/overview').then((r) => parseJsonResponse<OverviewResponse>(r));
+    return authFetch('/api/overview').then((r) => parseJsonResponse<OverviewResponse>(r));
   },
 
   listPolicies(): Promise<{ documents: PolicyDocument[]; consistency: ConsistencyReport; isSeeding: boolean }> {
-    return fetch('/api/policies').then((r) =>
+    return authFetch('/api/policies').then((r) =>
       parseJsonResponse<{ documents: PolicyDocument[]; consistency: ConsistencyReport; isSeeding: boolean }>(r)
     );
   },
@@ -36,8 +129,37 @@ export const api = {
     return download ? `${base}?download=1` : base;
   },
 
+  async fetchPolicyBlob(id: string): Promise<Blob> {
+    const res = await authFetch(api.policyFileUrl(id));
+    if (!res.ok) {
+      if (res.status === 401) {
+        inMemoryToken = null;
+        onUnauthorizedHandler?.();
+      }
+      const err = await res.json().catch(() => ({ error: 'Could not load PDF file.' }));
+      throw new Error(err.error || 'Could not load PDF file.');
+    }
+    const contentType = res.headers.get('content-type') || '';
+    if (!contentType.includes('pdf')) {
+      throw new Error('Server did not return a valid PDF file.');
+    }
+    return res.blob();
+  },
+
+  async downloadPolicyPdf(id: string, filename: string): Promise<void> {
+    const blob = await api.fetchPolicyBlob(id);
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = filename.toLowerCase().endsWith('.pdf') ? filename : `${filename}.pdf`;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 4000);
+  },
+
   getPolicyText(id: string): Promise<PolicyTextResponse> {
-    return fetch(`/api/policies/${encodeURIComponent(id)}/text`).then((r) =>
+    return authFetch(`/api/policies/${encodeURIComponent(id)}/text`).then((r) =>
       parseJsonResponse<PolicyTextResponse>(r)
     );
   },
@@ -49,7 +171,7 @@ export const api = {
   }> {
     const formData = new FormData();
     files.forEach((file) => formData.append('files', file));
-    return fetch('/api/policies/upload', { method: 'POST', body: formData }).then((r) =>
+    return authFetch('/api/policies/upload', { method: 'POST', body: formData }).then((r) =>
       parseJsonResponse<{ outcomes: IngestOutcome[]; documents: PolicyDocument[]; consistency: ConsistencyReport }>(r)
     );
   },
@@ -59,7 +181,7 @@ export const api = {
     documents: PolicyDocument[];
     consistency: ConsistencyReport;
   }> {
-    return fetch('/api/policies/seed-samples', { method: 'POST' }).then((r) => parseJsonResponse(r));
+    return authFetch('/api/policies/seed-samples', { method: 'POST' }).then((r) => parseJsonResponse(r));
   },
 
   reindexPolicy(id: string): Promise<{
@@ -67,7 +189,9 @@ export const api = {
     documents: PolicyDocument[];
     consistency: ConsistencyReport;
   }> {
-    return fetch(`/api/policies/${encodeURIComponent(id)}/reindex`, { method: 'POST' }).then((r) => parseJsonResponse(r));
+    return authFetch(`/api/policies/${encodeURIComponent(id)}/reindex`, { method: 'POST' }).then((r) =>
+      parseJsonResponse(r)
+    );
   },
 
   deletePolicy(id: string): Promise<{
@@ -77,11 +201,13 @@ export const api = {
     documents: PolicyDocument[];
     consistency: ConsistencyReport;
   }> {
-    return fetch(`/api/policies/${encodeURIComponent(id)}`, { method: 'DELETE' }).then((r) => parseJsonResponse(r));
+    return authFetch(`/api/policies/${encodeURIComponent(id)}`, { method: 'DELETE' }).then((r) =>
+      parseJsonResponse(r)
+    );
   },
 
   assessProposal(proposal: string): Promise<PipelineTrace> {
-    return fetch('/api/assess', {
+    return authFetch('/api/assess', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ proposal }),
@@ -89,7 +215,7 @@ export const api = {
   },
 
   inspectPipeline(proposal: string, persist = false): Promise<PipelineTrace> {
-    return fetch('/api/pipeline/inspect', {
+    return authFetch('/api/pipeline/inspect', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ proposal, persist }),
@@ -102,11 +228,11 @@ export const api = {
     if (params.verdict) qs.set('verdict', params.verdict);
     if (params.outdated) qs.set('outdated', params.outdated);
     const url = qs.toString() ? `/api/history?${qs.toString()}` : '/api/history';
-    return fetch(url).then((r) => parseJsonResponse<{ assessments: AssessmentRecord[] }>(r));
+    return authFetch(url).then((r) => parseJsonResponse<{ assessments: AssessmentRecord[] }>(r));
   },
 
   getAssessment(id: string): Promise<AssessmentRecord> {
-    return fetch(`/api/history/${encodeURIComponent(id)}`).then((r) => parseJsonResponse<AssessmentRecord>(r));
+    return authFetch(`/api/history/${encodeURIComponent(id)}`).then((r) => parseJsonResponse<AssessmentRecord>(r));
   },
 
   exportHistoryCsvUrl(params: { search?: string; verdict?: string; outdated?: string }): string {
@@ -115,6 +241,26 @@ export const api = {
     if (params.verdict) qs.set('verdict', params.verdict);
     if (params.outdated) qs.set('outdated', params.outdated);
     return qs.toString() ? `/api/history/export.csv?${qs.toString()}` : '/api/history/export.csv';
+  },
+
+  async downloadHistoryCsv(params: { search?: string; verdict?: string; outdated?: string }): Promise<void> {
+    const res = await authFetch(api.exportHistoryCsvUrl(params));
+    if (!res.ok) {
+      if (res.status === 401) {
+        inMemoryToken = null;
+        onUnauthorizedHandler?.();
+      }
+      throw new Error('Could not export history CSV.');
+    }
+    const blob = await res.blob();
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = 'policyguard_assessment_history.csv';
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 4000);
   },
 
   getEvaluationSuite(): Promise<{
@@ -131,7 +277,7 @@ export const api = {
       metrics: EvaluationRunRecord['metrics'];
     }>;
   }> {
-    return fetch('/api/evaluation/suite').then((r) => parseJsonResponse(r));
+    return authFetch('/api/evaluation/suite').then((r) => parseJsonResponse(r));
   },
 
   async runEvaluationStream(
@@ -143,13 +289,17 @@ export const api = {
       onError?: (error: string) => void;
     }
   ): Promise<void> {
-    const res = await fetch('/api/evaluation/run', {
+    const res = await authFetch('/api/evaluation/run', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(limit ? { limit } : {}),
     });
 
     if (!res.ok) {
+      if (res.status === 401) {
+        inMemoryToken = null;
+        onUnauthorizedHandler?.();
+      }
       const errData = await res.json().catch(() => ({ error: `Evaluation failed (${res.status}).` }));
       throw new Error(errData.error || `Evaluation failed (${res.status}).`);
     }

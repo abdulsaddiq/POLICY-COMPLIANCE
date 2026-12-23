@@ -195,11 +195,12 @@ export function PolicyLibraryPage({
       (f) => !f.name.toLowerCase().endsWith('.pdf') && f.type !== 'application/pdf'
     );
     if (nonPdf) {
+      const msg = 'Please select a PDF file ending in .pdf.';
       setUploadState({
         phase: 'error',
-        message: "We couldn't read this PDF. Please choose another file.",
+        message: msg,
       });
-      onToast('error', "We couldn't read this PDF. Please choose another file.");
+      onToast('error', msg);
       if (fileInputRef.current) fileInputRef.current.value = '';
       return;
     }
@@ -383,10 +384,10 @@ export function PolicyLibraryPage({
                   role="tab"
                   aria-selected={active}
                   onClick={() => setActiveDomain(tab.id)}
-                  className={`pg-chip pg-tap-ring inline-flex items-center gap-2 rounded-xl border px-3.5 py-2 text-[13.5px] font-semibold cursor-pointer whitespace-nowrap ${
+                  className={`pg-chip pg-tap-ring inline-flex items-center gap-2 rounded-xl px-3.5 py-2 text-[13.5px] font-semibold cursor-pointer whitespace-nowrap ${
                     active
-                      ? 'bg-[var(--pg-primary)] text-[var(--pg-primary-fg)] border-[var(--pg-primary)] shadow-xs'
-                      : 'bg-[var(--pg-surface)] text-[var(--pg-text-secondary)] border-[var(--pg-border-subtle)] hover:text-[var(--pg-text-primary)] hover:border-[var(--pg-accent)]/45'
+                      ? 'pg-btn-primary'
+                      : 'pg-glass text-[var(--pg-text-secondary)] hover:text-[var(--pg-text-primary)] hover:border-[var(--pg-accent)]/45'
                   }`}
                 >
                   <span>{tab.label}</span>
@@ -394,9 +395,9 @@ export function PolicyLibraryPage({
                     className="rounded-md px-1.5 py-0.5 font-mono text-[11px] leading-none tabular-nums"
                     style={{
                       backgroundColor: active
-                        ? 'color-mix(in srgb, var(--pg-primary-fg) 18%, transparent)'
-                        : 'var(--pg-bg-secondary)',
-                      color: active ? 'var(--pg-primary-fg)' : 'var(--pg-text-muted)',
+                        ? 'rgba(255, 255, 255, 0.22)'
+                        : 'color-mix(in srgb, var(--pg-text-primary) 8%, transparent)',
+                      color: active ? '#FFF9F4' : 'var(--pg-text-muted)',
                     }}
                   >
                     {count}
