@@ -4,7 +4,7 @@ import multer from 'multer';
 import fs from 'node:fs';
 import path from 'node:path';
 import { createServer as createViteServer } from 'vite';
-import { ensureStorageDirs, loadSettings, validateStartupConfig } from './server/config/settings';
+import { ensureStorageDirs, loadSettings, resolveSafeChildPath, sanitizeFilename, validateStartupConfig } from './server/config/settings';
 import { PolicyDatabase } from './server/database/db';
 import { GeminiEmbedder } from './server/ingestion/embedder';
 import { PolicyIndexer } from './server/ingestion/indexer';
@@ -149,6 +149,76 @@ async function bootstrap() {
       documents: db.listDocuments(),
       consistency: db.checkConsistency(),
       isSeeding,
+    });
+  });
+
+  // Stream actual policy PDF safely (inline by default, attachment if ?download=1)
+  app.get('/api/policies/:id/file', (req: Request, res: Response) => {
+    const id = String(req.params.id || '');
+    const doc = db.getDocumentById(id);
+    if (!doc) {
+      res.status(404).json({ error: 'Policy not found.' });
+      return;
+    }
+
+    const allowedBase = doc.origin === 'sample' ? settings.samplesDir : settings.uploadsDir;
+    let safePath: string;
+    try {
+      safePath = resolveSafeChildPath(allowedBase, path.basename(doc.filePath));
+    } catch {
+      res.status(400).json({ error: 'Invalid policy file path.' });
+      return;
+    }
+
+    if (!fs.existsSync(safePath)) {
+      res.status(404).json({ error: 'Policy PDF file is missing on disk.' });
+      return;
+    }
+
+    const download = req.query.download === '1' || req.query.download === 'true';
+    const downloadName = sanitizeFilename(doc.filename);
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader(
+      'Content-Disposition',
+      `${download ? 'attachment' : 'inline'}; filename="${downloadName}"`
+    );
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Cache-Control', 'private, max-age=300');
+    res.sendFile(safePath);
+  });
+
+  // Read-only structured text preview grouped by page for universal mobile/iframe reading
+  app.get('/api/policies/:id/text', (req: Request, res: Response) => {
+    const id = String(req.params.id || '');
+    const doc = db.getDocumentById(id);
+    if (!doc) {
+      res.status(404).json({ error: 'Policy not found.' });
+      return;
+    }
+
+    const chunks = db.getChunksByDocumentId(doc.id);
+    const pagesMap = new Map<
+      number,
+      Array<{ chunkId: string; sectionClause: string; heading: string; text: string }>
+    >();
+    for (const c of chunks) {
+      const bucket = pagesMap.get(c.pageNumber) ?? [];
+      bucket.push({
+        chunkId: c.id,
+        sectionClause: c.sectionClause,
+        heading: c.heading,
+        text: c.text,
+      });
+      pagesMap.set(c.pageNumber, bucket);
+    }
+
+    const pages = Array.from(pagesMap.entries())
+      .sort((a, b) => a[0] - b[0])
+      .map(([pageNumber, sections]) => ({ pageNumber, sections }));
+
+    res.json({
+      document: doc,
+      pages,
     });
   });
 

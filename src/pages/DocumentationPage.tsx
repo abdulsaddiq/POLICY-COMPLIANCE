@@ -115,7 +115,7 @@ export function DocumentationPage({
               >
                 <defs>
                   <marker id="pgArrow" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto">
-                    <path d="M0,0 L8,4 L0,8 Z" fill="#B89B68" />
+                    <path d="M0,0 L8,4 L0,8 Z" fill="#C8553D" />
                   </marker>
                 </defs>
                 {/* Ingestion Row */}
@@ -302,7 +302,7 @@ export function DocumentationPage({
             <ul className="space-y-2 text-[14px] text-[var(--pg-text-secondary)] leading-relaxed">
               <li>
                 <strong className="text-[var(--pg-text-primary)]">Frontend:</strong> React 19, Vite 8,
-                Tailwind CSS v4, Obsidian & Champagne Glass design system (`Newsreader`, `Manrope`,
+                Tailwind CSS v4, Terracotta, Ink &amp; Paper design system (`Fraunces`, `Plus Jakarta Sans`,
                 `IBM Plex Mono`).
               </li>
               <li>
@@ -380,7 +380,7 @@ export function DocumentationPage({
                   <div className="text-[10.5px] font-mono uppercase tracking-wider text-[#8E9290]">
                     {item.label}
                   </div>
-                  <code className="font-mono text-xs text-[#D2B582]">{item.cmd}</code>
+                  <code className="font-mono text-xs text-[#F09881]">{item.cmd}</code>
                 </div>
                 <button
                   type="button"

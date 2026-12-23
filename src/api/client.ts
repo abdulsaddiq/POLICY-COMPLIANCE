@@ -8,6 +8,7 @@ import type {
   OverviewResponse,
   PipelineTrace,
   PolicyDocument,
+  PolicyTextResponse,
 } from '../types';
 
 async function parseJsonResponse<T>(res: Response): Promise<T> {
@@ -27,6 +28,17 @@ export const api = {
   listPolicies(): Promise<{ documents: PolicyDocument[]; consistency: ConsistencyReport; isSeeding: boolean }> {
     return fetch('/api/policies').then((r) =>
       parseJsonResponse<{ documents: PolicyDocument[]; consistency: ConsistencyReport; isSeeding: boolean }>(r)
+    );
+  },
+
+  policyFileUrl(id: string, download = false): string {
+    const base = `/api/policies/${encodeURIComponent(id)}/file`;
+    return download ? `${base}?download=1` : base;
+  },
+
+  getPolicyText(id: string): Promise<PolicyTextResponse> {
+    return fetch(`/api/policies/${encodeURIComponent(id)}/text`).then((r) =>
+      parseJsonResponse<PolicyTextResponse>(r)
     );
   },
 

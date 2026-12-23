@@ -1,11 +1,11 @@
 import React, { useEffect, useState } from 'react';
 import { BrandMark } from './BrandMark';
 
-const INTRO_STORAGE_KEY = 'pg_intro_seen_v2';
+const INTRO_STORAGE_KEY = 'pg_intro_seen_v3';
 
 /**
- * Refined ~880ms first-load experience shown at most once per browser session.
- * Never delays navigation, theme switches, submissions, uploads, or reduced-motion users.
+ * Brief tactile paper-stamp intro shown at most once per session.
+ * Never delays navigation, theme switches, or reduced-motion users.
  */
 export function OpeningSequence({ onComplete }: { onComplete?: () => void }) {
   const [visible, setVisible] = useState<boolean>(() => {
@@ -28,11 +28,11 @@ export function OpeningSequence({ onComplete }: { onComplete?: () => void }) {
       // Ignore storage access errors
     }
 
-    const fadeTimer = window.setTimeout(() => setFading(true), 620);
+    const fadeTimer = window.setTimeout(() => setFading(true), 560);
     const doneTimer = window.setTimeout(() => {
       setVisible(false);
       onComplete?.();
-    }, 900);
+    }, 820);
 
     return () => {
       window.clearTimeout(fadeTimer);
@@ -45,7 +45,7 @@ export function OpeningSequence({ onComplete }: { onComplete?: () => void }) {
   return (
     <div
       aria-hidden="true"
-      className={`fixed inset-0 z-[100] flex flex-col items-center justify-center transition-opacity duration-300 ${
+      className={`fixed inset-0 z-[100] flex flex-col items-center justify-center transition-opacity duration-260 ${
         fading ? 'opacity-0 pointer-events-none' : 'opacity-100'
       }`}
       style={{
@@ -53,17 +53,13 @@ export function OpeningSequence({ onComplete }: { onComplete?: () => void }) {
         transitionTimingFunction: 'var(--ease-liquid)',
       }}
     >
-      {/* Subtle matching ambient light so theme reveal feels seamless */}
-      <div className="pg-ambient-layer" aria-hidden="true">
-        <div className="pg-ambient-field pg-ambient-teal" />
-        <div className="pg-ambient-field pg-ambient-indigo" />
-      </div>
+      <div className="pg-paper-canvas" aria-hidden="true" />
 
       <div className="relative z-10 flex flex-col items-center gap-4 px-6 text-center">
-        <div className="pg-glass flex h-16 w-16 items-center justify-center rounded-2xl text-[var(--pg-text-primary)]">
+        <div className="pg-surface flex h-16 w-16 items-center justify-center rounded-2xl text-[var(--pg-text-primary)] pg-animate-seal">
           <BrandMark size={38} animated />
         </div>
-        <span className="pg-wordmark-reveal font-display text-[22px] font-semibold tracking-tight text-[var(--pg-text-primary)]">
+        <span className="pg-wordmark-reveal font-display text-[24px] font-semibold tracking-tight text-[var(--pg-text-primary)]">
           PolicyGuard
         </span>
       </div>

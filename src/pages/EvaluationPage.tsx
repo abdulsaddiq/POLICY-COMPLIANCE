@@ -281,14 +281,14 @@ export function EvaluationPage({
                     <Bar
                       dataKey="BeforeRerank"
                       name="Before Rerank"
-                      fill="#B89B68"
-                      radius={[3, 3, 0, 0]}
+                      fill="#C8553D"
+                      radius={[4, 4, 0, 0]}
                     />
                     <Bar
                       dataKey="AfterRerank"
                       name="After Rerank"
-                      fill="#24483E"
-                      radius={[3, 3, 0, 0]}
+                      fill="#1B4965"
+                      radius={[4, 4, 0, 0]}
                     />
                   </BarChart>
                 </ResponsiveContainer>

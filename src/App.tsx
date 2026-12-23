@@ -3,6 +3,7 @@ import { Clock, FileText, ShieldCheck } from 'lucide-react';
 import { api } from './api/client';
 import { BrandMark } from './components/BrandMark';
 import { OpeningSequence } from './components/OpeningSequence';
+import { PdfViewerModal } from './components/PdfViewerModal';
 import { ThemeSwitch, type ResolvedTheme } from './components/ThemeSwitch';
 import { ToastStack, type ToastItem } from './components/Toast';
 import { ComplianceCheckPage } from './pages/ComplianceCheckPage';
@@ -11,7 +12,7 @@ import { EvaluationPage } from './pages/EvaluationPage';
 import { HistoryPage } from './pages/HistoryPage';
 import { PolicyLibraryPage } from './pages/PolicyLibraryPage';
 import { RagPipelinePage } from './pages/RagPipelinePage';
-import type { OverviewResponse, PageId, PipelineTrace } from './types';
+import type { OverviewResponse, PageId, PipelineTrace, PolicyDocument } from './types';
 
 interface PrimaryNavItem {
   id: 'compliance_check' | 'policy_library' | 'history';
@@ -21,24 +22,9 @@ interface PrimaryNavItem {
 }
 
 const PRIMARY_NAV: PrimaryNavItem[] = [
-  {
-    id: 'compliance_check',
-    path: '/',
-    label: 'Check',
-    Icon: ShieldCheck,
-  },
-  {
-    id: 'policy_library',
-    path: '/policies',
-    label: 'Policies',
-    Icon: FileText,
-  },
-  {
-    id: 'history',
-    path: '/history',
-    label: 'History',
-    Icon: Clock,
-  },
+  { id: 'compliance_check', path: '/', label: 'Check', Icon: ShieldCheck },
+  { id: 'policy_library', path: '/policies', label: 'Policies', Icon: FileText },
+  { id: 'history', path: '/history', label: 'History', Icon: Clock },
 ];
 
 const ROUTE_PATHS: Record<PageId, string> = {
@@ -94,10 +80,14 @@ export default function App() {
   );
   const [systemTheme, setSystemTheme] = useState<ResolvedTheme>(getSystemTheme);
   const [toasts, setToasts] = useState<ToastItem[]>([]);
+  const [viewerTarget, setViewerTarget] = useState<{
+    doc: PolicyDocument;
+    page: number;
+  } | null>(null);
+  const [prefillProposal, setPrefillProposal] = useState<string>('');
 
   const resolvedTheme: ResolvedTheme = explicitTheme ?? systemTheme;
 
-  // Desktop sliding nav indicator measurement
   const desktopNavRef = useRef<HTMLDivElement | null>(null);
   const desktopTabRefs = useRef<Record<string, HTMLButtonElement | null>>({});
   const [desktopPill, setDesktopPill] = useState<{ left: number; width: number; ready: boolean }>({
@@ -106,7 +96,6 @@ export default function App() {
     ready: false,
   });
 
-  // Mobile sliding nav indicator measurement
   const mobileNavRef = useRef<HTMLDivElement | null>(null);
   const mobileTabRefs = useRef<Record<string, HTMLButtonElement | null>>({});
   const [mobilePill, setMobilePill] = useState<{ left: number; width: number; ready: boolean }>({
@@ -178,14 +167,13 @@ export default function App() {
     setToasts((prev) => [...prev.slice(-2), { id, tone, message }]);
     window.setTimeout(() => {
       setToasts((prev) => prev.filter((item) => item.id !== id));
-    }, 4000);
+    }, 3600);
   }, []);
 
   const dismissToast = useCallback((id: string) => {
     setToasts((prev) => prev.filter((item) => item.id !== id));
   }, []);
 
-  // Follow OS theme preference when user hasn't explicitly chosen one
   useEffect(() => {
     const media = window.matchMedia?.('(prefers-color-scheme: dark)');
     if (!media) return;
@@ -209,9 +197,9 @@ export default function App() {
     } catch {
       // Ignore storage errors
     }
-  }, [resolvedTheme]);
+    pushToast('info', next === 'dark' ? 'Warm Espresso theme active' : 'Paper & Ink theme active');
+  }, [resolvedTheme, pushToast]);
 
-  // Browser history sync (preserves direct URLs like /pipeline, /evaluation, /docs)
   useEffect(() => {
     const onPopState = () => setActivePage(pageFromPathname(window.location.pathname));
     window.addEventListener('popstate', onPopState);
@@ -246,63 +234,102 @@ export default function App() {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }, []);
 
+  const handleOpenPdfByDoc = useCallback((doc: PolicyDocument, page = 1) => {
+    setViewerTarget({ doc, page });
+  }, []);
+
+  const handleOpenPdfByCitation = useCallback(
+    async (documentName: string, page = 1) => {
+      try {
+        const res = await api.listPolicies();
+        const match = res.documents.find(
+          (d) =>
+            d.filename.toLowerCase() === documentName.toLowerCase() ||
+            d.title.toLowerCase() === documentName.toLowerCase() ||
+            d.filename.toLowerCase().includes(documentName.toLowerCase().replace(/\.pdf$/i, ''))
+        );
+        if (match) {
+          setViewerTarget({ doc: match, page });
+        } else {
+          pushToast('info', 'This policy is no longer in your library.');
+        }
+      } catch {
+        pushToast('error', "Couldn't open this policy PDF right now.");
+      }
+    },
+    [pushToast]
+  );
+
+  const handleAskAboutDoc = useCallback(
+    (doc: PolicyDocument) => {
+      const cleanTitle = doc.title.replace(/^SAMPLE\s+/i, '');
+      setPrefillProposal(`What are the key rules and approval limits in the ${cleanTitle}?`);
+      setViewerTarget(null);
+      handleNavigate('compliance_check');
+    },
+    [handleNavigate]
+  );
+
   const mainMaxWidth = isPrimaryPage
     ? activePage === 'compliance_check'
       ? 'max-w-[920px]'
-      : 'max-w-[1060px]'
+      : 'max-w-[1120px]'
     : 'max-w-[1220px]';
 
   return (
     <div className="relative min-h-dvh flex flex-col text-[var(--pg-text-primary)] overflow-x-clip">
       <OpeningSequence />
 
-      {/* Three softly blurred environmental colour fields */}
-      <div className="pg-ambient-layer" aria-hidden="true">
-        <div className="pg-ambient-field pg-ambient-teal" />
-        <div className="pg-ambient-field pg-ambient-indigo" />
-        <div className="pg-ambient-field pg-ambient-violet" />
-      </div>
+      {/* Warm architectural cotton-paper dot canvas (zero neon/AI orbs) */}
+      <div className="pg-paper-canvas" aria-hidden="true" />
 
-      {/* Desktop Floating Frosted-Glass Navigation Bar */}
+      {/* Desktop Floating Paper Navigation Bar */}
       <header className="sticky top-0 z-40 px-4 sm:px-6 pt-3 sm:pt-4 pointer-events-none">
-        <div className="pg-glass-nav pointer-events-auto mx-auto max-w-[1060px] h-14 sm:h-[60px] rounded-2xl px-3.5 sm:px-5 flex items-center justify-between gap-4">
-          {/* Brand Zone (left) */}
+        <div className="pg-glass-nav pointer-events-auto mx-auto max-w-[1120px] h-14 sm:h-[62px] rounded-2xl px-3.5 sm:px-5 flex items-center justify-between gap-4">
+          {/* Brand Zone */}
           <button
             type="button"
             onClick={() => handleNavigate('compliance_check')}
             aria-label="PolicyGuard home"
-            className="flex items-center gap-2.5 shrink-0 rounded-xl py-1 px-1 cursor-pointer transition-opacity hover:opacity-85 whitespace-nowrap"
+            className="pg-btn group flex items-center gap-2.5 shrink-0 rounded-xl py-1 px-1.5 cursor-pointer whitespace-nowrap"
           >
-            <BrandMark size={26} className="text-[var(--pg-text-primary)]" />
-            <span className="font-display text-[17px] sm:text-[18px] font-semibold tracking-tight text-[var(--pg-text-primary)]">
+            <BrandMark
+              size={28}
+              className="text-[var(--pg-text-primary)] transition-transform duration-240 group-hover:rotate-[-4deg] group-hover:scale-105"
+            />
+            <span className="font-display text-[18px] sm:text-[19px] font-semibold tracking-[-0.015em] text-[var(--pg-text-primary)]">
               PolicyGuard
             </span>
           </button>
 
-          {/* Primary Navigation (centered on desktop — strictly 3 items) */}
+          {/* Primary Navigation (strictly 3 items with spring sliding indicator) */}
           <nav
             aria-label="Primary navigation"
             className="hidden md:flex items-center justify-center flex-1"
           >
             <div
               ref={desktopNavRef}
-              className="relative inline-flex items-center gap-1 rounded-xl p-1 bg-[var(--pg-bg-secondary)]/55 border border-[var(--pg-border-subtle)]"
+              className="relative inline-flex items-center gap-1 rounded-xl p-1 bg-[var(--pg-bg-secondary)] border border-[var(--pg-border-subtle)]"
             >
-              {/* Smooth sliding active-page indicator */}
               {desktopPill.ready && (
                 <span
                   aria-hidden="true"
-                  className="pointer-events-none absolute top-1 bottom-1 left-0 rounded-lg bg-[var(--pg-surface-elevated)] border border-[var(--pg-border-subtle)] shadow-sm transition-transform duration-280 will-change-transform"
+                  className="pointer-events-none absolute top-1 bottom-1 left-0 rounded-lg bg-[var(--pg-surface-elevated)] border border-[var(--pg-border-strong)] shadow-xs transition-transform duration-320 will-change-transform"
                   style={{
                     width: `${desktopPill.width}px`,
                     transform: `translate3d(${desktopPill.left}px, 0, 0)`,
-                    transitionTimingFunction: 'var(--ease-liquid)',
+                    transitionTimingFunction: 'var(--ease-spring)',
                   }}
                 />
               )}
 
               {PRIMARY_NAV.map(({ id, label, Icon }) => {
                 const isActive = activePage === id;
+                const badgeCount =
+                  id === 'policy_library' && overview && overview.policyCount > 0
+                    ? overview.policyCount
+                    : null;
+
                 return (
                   <button
                     key={id}
@@ -312,7 +339,7 @@ export default function App() {
                     type="button"
                     aria-current={isActive ? 'page' : undefined}
                     onClick={() => handleNavigate(id)}
-                    className={`relative z-10 inline-flex items-center gap-2 rounded-lg px-4 py-1.5 text-[14px] font-medium whitespace-nowrap shrink-0 cursor-pointer transition-colors duration-180 active:scale-[0.98] ${
+                    className={`pg-tap-ring relative z-10 inline-flex items-center gap-2 rounded-lg px-4 py-1.5 text-[14px] font-semibold whitespace-nowrap shrink-0 cursor-pointer transition-colors duration-180 active:scale-[0.95] ${
                       isActive
                         ? 'text-[var(--pg-text-primary)]'
                         : 'text-[var(--pg-text-secondary)] hover:text-[var(--pg-text-primary)]'
@@ -320,33 +347,49 @@ export default function App() {
                   >
                     <Icon
                       className={`h-4 w-4 shrink-0 transition-colors duration-180 ${
-                        isActive ? 'text-[var(--pg-primary)]' : 'text-[var(--pg-text-muted)]'
+                        isActive ? 'text-[var(--pg-accent)]' : 'text-[var(--pg-text-muted)]'
                       }`}
                       aria-hidden="true"
                     />
                     <span>{label}</span>
+                    {badgeCount !== null && (
+                      <span
+                        className="rounded-md px-1.5 py-0.5 text-[11px] font-mono leading-none tabular-nums"
+                        style={{
+                          backgroundColor: isActive
+                            ? 'var(--pg-accent-soft)'
+                            : 'var(--pg-border-subtle)',
+                          color: isActive ? 'var(--pg-accent-dark)' : 'var(--pg-text-secondary)',
+                        }}
+                      >
+                        {badgeCount}
+                      </span>
+                    )}
                   </button>
                 );
               })}
             </div>
           </nav>
 
-          {/* Theme Toggle (right) */}
+          {/* Theme Toggle */}
           <div className="flex items-center justify-end shrink-0">
             <ThemeSwitch theme={resolvedTheme} onToggle={handleToggleTheme} />
           </div>
         </div>
       </header>
 
-      {/* Main Content Area */}
+      {/* Main Content Area (no z-index trap for fixed modals) */}
       <main
-        className={`relative z-10 flex-1 mx-auto w-full ${mainMaxWidth} px-4 sm:px-6 pt-8 sm:pt-12 pg-main-mobile-pad`}
+        className={`relative flex-1 mx-auto w-full ${mainMaxWidth} px-4 sm:px-6 pt-8 sm:pt-11 pg-main-mobile-pad`}
       >
         <div key={activePage} className="pg-animate-page">
           {activePage === 'compliance_check' && (
             <ComplianceCheckPage
               overview={overview}
+              prefillProposal={prefillProposal}
+              onPrefillConsumed={() => setPrefillProposal('')}
               onNavigate={handleNavigate}
+              onOpenPolicyByName={(name, page) => void handleOpenPdfByCitation(name, page)}
               onAssessmentSaved={(trace) => {
                 setLastTrace(trace);
                 void refreshOverview();
@@ -356,17 +399,21 @@ export default function App() {
           )}
           {activePage === 'policy_library' && (
             <PolicyLibraryPage
+              isSeeding={Boolean(overview?.isSeeding)}
               onChanged={() => void refreshOverview()}
+              onViewPdf={(doc) => handleOpenPdfByDoc(doc, 1)}
+              onAskAbout={handleAskAboutDoc}
               onToast={pushToast}
             />
           )}
           {activePage === 'history' && (
             <HistoryPage
               onNavigate={handleNavigate}
+              onOpenPolicyByName={(name, page) => void handleOpenPdfByCitation(name, page)}
               onToast={pushToast}
             />
           )}
-          {/* Preserved direct-URL technical pages (not shown in primary employee navigation) */}
+          {/* Preserved direct-URL technical pages */}
           {activePage === 'rag_pipeline' && (
             <RagPipelinePage
               overview={overview}
@@ -383,7 +430,7 @@ export default function App() {
         </div>
       </main>
 
-      {/* Mobile Floating Bottom Navigation Bar (strictly 3 items + safe area) */}
+      {/* Mobile Floating Bottom Navigation Bar */}
       <nav
         aria-label="Mobile navigation"
         className="md:hidden fixed bottom-0 inset-x-0 z-40 px-4 pt-2 pg-safe-bottom pointer-events-none"
@@ -395,11 +442,11 @@ export default function App() {
           {mobilePill.ready && (
             <span
               aria-hidden="true"
-              className="pointer-events-none absolute top-1.5 bottom-1.5 left-0 rounded-xl bg-[var(--pg-accent-soft)] border border-[var(--pg-primary)]/25 transition-transform duration-260 will-change-transform"
+              className="pointer-events-none absolute top-1.5 bottom-1.5 left-0 rounded-xl bg-[var(--pg-accent-soft)] border border-[var(--pg-accent)]/30 transition-transform duration-300 will-change-transform"
               style={{
                 width: `${mobilePill.width}px`,
                 transform: `translate3d(${mobilePill.left}px, 0, 0)`,
-                transitionTimingFunction: 'var(--ease-liquid)',
+                transitionTimingFunction: 'var(--ease-spring)',
               }}
             />
           )}
@@ -415,9 +462,9 @@ export default function App() {
                 type="button"
                 aria-current={isActive ? 'page' : undefined}
                 onClick={() => handleNavigate(id)}
-                className={`relative z-10 flex flex-col items-center justify-center gap-1 rounded-xl py-2 min-h-[48px] text-[12px] font-medium whitespace-nowrap cursor-pointer transition-colors duration-180 active:scale-[0.97] ${
+                className={`pg-tap-ring relative z-10 flex flex-col items-center justify-center gap-1 rounded-xl py-2 min-h-[48px] text-[12px] font-semibold whitespace-nowrap cursor-pointer transition-colors duration-180 active:scale-[0.94] ${
                   isActive
-                    ? 'text-[var(--pg-primary)]'
+                    ? 'text-[var(--pg-accent-dark)]'
                     : 'text-[var(--pg-text-secondary)]'
                 }`}
               >
@@ -428,6 +475,17 @@ export default function App() {
           })}
         </div>
       </nav>
+
+      {/* Global Interactive PDF Viewer Modal */}
+      {viewerTarget && (
+        <PdfViewerModal
+          document={viewerTarget.doc}
+          initialPage={viewerTarget.page}
+          onClose={() => setViewerTarget(null)}
+          onAskAbout={handleAskAboutDoc}
+          onToast={pushToast}
+        />
+      )}
 
       <ToastStack toasts={toasts} onDismiss={dismissToast} />
     </div>

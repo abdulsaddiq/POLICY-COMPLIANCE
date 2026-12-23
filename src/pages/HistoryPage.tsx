@@ -7,6 +7,7 @@ import {
   ChevronRight,
   Clock,
   Download,
+  Eye,
   Search,
   UserCheck,
   X,
@@ -60,9 +61,11 @@ function formatTime(iso: string): string {
 
 export function HistoryPage({
   onNavigate,
+  onOpenPolicyByName,
   onToast,
 }: {
   onNavigate: (page: PageId) => void;
+  onOpenPolicyByName: (documentName: string, page: number) => void;
   onToast: (tone: 'success' | 'error' | 'info', msg: string) => void;
 }) {
   const [records, setRecords] = useState<AssessmentRecord[]>([]);
@@ -332,7 +335,7 @@ export function HistoryPage({
               <button
                 type="button"
                 onClick={() => onNavigate('compliance_check')}
-                className="pg-btn inline-flex items-center justify-center rounded-xl bg-[var(--pg-primary)] px-5 py-2.5 min-h-[44px] text-[14px] font-semibold text-[var(--pg-primary-fg)] hover:bg-[var(--pg-primary-hover)] cursor-pointer"
+                className="pg-btn pg-btn-primary inline-flex items-center justify-center rounded-xl px-5 py-2.5 min-h-[44px] text-[14px] font-semibold cursor-pointer"
               >
                 Check a proposal
               </button>
@@ -561,29 +564,40 @@ export function HistoryPage({
                             key={`${cit.chunk_id}-${i}`}
                             className="rounded-xl bg-[var(--pg-surface-elevated)]/85 border border-[var(--pg-border-subtle)] p-4 space-y-2"
                           >
-                            <figcaption className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[13px]">
-                              <span className="font-semibold text-[var(--pg-text-primary)]">
-                                {cit.document}
-                              </span>
-                              <span aria-hidden="true" className="text-[var(--pg-text-muted)]">
-                                ·
-                              </span>
-                              <span className="text-[var(--pg-text-secondary)]">
-                                Page {cit.page}
-                              </span>
-                              {cit.clause && (
-                                <>
-                                  <span aria-hidden="true" className="text-[var(--pg-text-muted)]">
-                                    ·
-                                  </span>
-                                  <span className="text-[var(--pg-text-secondary)]">
-                                    {cit.clause}
-                                  </span>
-                                </>
-                              )}
+                            <figcaption className="flex flex-wrap items-center justify-between gap-2 text-[13px]">
+                              <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                                <span className="font-semibold text-[var(--pg-text-primary)]">
+                                  {cit.document}
+                                </span>
+                                <span aria-hidden="true" className="text-[var(--pg-text-muted)]">
+                                  ·
+                                </span>
+                                <span className="text-[var(--pg-text-secondary)]">
+                                  Page {cit.page}
+                                </span>
+                                {cit.clause && (
+                                  <>
+                                    <span aria-hidden="true" className="text-[var(--pg-text-muted)]">
+                                      ·
+                                    </span>
+                                    <span className="text-[var(--pg-text-secondary)]">
+                                      {cit.clause}
+                                    </span>
+                                  </>
+                                )}
+                              </div>
+
+                              <button
+                                type="button"
+                                onClick={() => onOpenPolicyByName(cit.document, cit.page)}
+                                className="pg-chip inline-flex items-center gap-1 rounded-lg bg-[var(--pg-accent-soft)] px-2.5 py-1 text-[11.5px] font-semibold text-[var(--pg-accent-dark)] hover:bg-[var(--pg-accent)] hover:text-[var(--pg-accent-fg)] cursor-pointer shrink-0"
+                              >
+                                <Eye className="h-3 w-3" aria-hidden="true" />
+                                <span>Open PDF</span>
+                              </button>
                             </figcaption>
                             <blockquote
-                              style={{ borderColor: 'var(--pg-primary)' }}
+                              style={{ borderColor: 'var(--pg-accent)' }}
                               className="border-l-2 pl-3.5 text-[13.5px] leading-[1.6]"
                             >
                               {snap ? (

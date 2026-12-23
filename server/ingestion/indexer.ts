@@ -25,6 +25,17 @@ function inferCategory(filename: string, title: string): string {
   if (/procure|vendor|purchase|software|saas/.test(text)) return 'Procurement';
   if (/security|data|privacy|cyber|usb|ai tool|password/.test(text)) return 'Data Security';
   if (/remote|hybrid|wfh|telework|work from/.test(text)) return 'Remote Work';
+  if (/leave|pto|parental|sabbatical|sick/.test(text)) return 'Leave & PTO';
+  if (/hire|hiring|recruit|referral|interview|job/.test(text)) return 'Jobs & Hiring';
+  if (/intern|apprentice|stipend|co-op/.test(text)) return 'Internships';
+  if (/moonlight|freelanc|side project|consult|outside work/.test(text)) return 'Outside Work';
+  if (/conduct|harassment|ethics|respect/.test(text)) return 'Code of Conduct';
+  if (/learning|career|upskill|certif|tuition/.test(text)) return 'Career & Learning';
+  if (/attendance|condonation|on-duty/.test(text)) return 'College Attendance';
+  if (/exam|plagiarism|academic integrity|syllabus/.test(text)) return 'Exams & Integrity';
+  if (/hostel|dorm|curfew|warden|room/.test(text)) return 'Hostel & Campus';
+  if (/scholarship|financial aid|fee refund|merit/.test(text)) return 'Scholarships';
+  if (/club|fest|campus event|venue|student affair/.test(text)) return 'Campus Events';
   return 'General Policy';
 }
 

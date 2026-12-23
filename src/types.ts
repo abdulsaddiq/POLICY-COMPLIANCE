@@ -28,6 +28,23 @@ export interface PolicyDocument {
   updatedAt: string;
 }
 
+export interface PolicyTextSection {
+  chunkId: string;
+  sectionClause: string;
+  heading: string;
+  text: string;
+}
+
+export interface PolicyTextPage {
+  pageNumber: number;
+  sections: PolicyTextSection[];
+}
+
+export interface PolicyTextResponse {
+  document: PolicyDocument;
+  pages: PolicyTextPage[];
+}
+
 export interface ConsistencyReport {
   ok: boolean;
   documentCount: number;
