@@ -1,11 +1,11 @@
 import React, { useEffect, useState } from 'react';
 import { BrandMark } from './BrandMark';
 
-const INTRO_STORAGE_KEY = 'pg_intro_seen';
+const INTRO_STORAGE_KEY = 'pg_intro_seen_v2';
 
 /**
- * Refined 880ms opening reveal shown at most once per browser session.
- * Never delays reruns, navigation, uploads, or reduced-motion users.
+ * Refined ~880ms first-load experience shown at most once per browser session.
+ * Never delays navigation, theme switches, submissions, uploads, or reduced-motion users.
  */
 export function OpeningSequence({ onComplete }: { onComplete?: () => void }) {
   const [visible, setVisible] = useState<boolean>(() => {
@@ -25,14 +25,14 @@ export function OpeningSequence({ onComplete }: { onComplete?: () => void }) {
     try {
       sessionStorage.setItem(INTRO_STORAGE_KEY, '1');
     } catch {
-      // Ignore storage restrictions
+      // Ignore storage access errors
     }
 
-    const fadeTimer = window.setTimeout(() => setFading(true), 760);
+    const fadeTimer = window.setTimeout(() => setFading(true), 620);
     const doneTimer = window.setTimeout(() => {
       setVisible(false);
       onComplete?.();
-    }, 1020);
+    }, 900);
 
     return () => {
       window.clearTimeout(fadeTimer);
@@ -45,28 +45,27 @@ export function OpeningSequence({ onComplete }: { onComplete?: () => void }) {
   return (
     <div
       aria-hidden="true"
-      className={`fixed inset-0 z-[100] flex flex-col items-center justify-center bg-[var(--pg-bg)] transition-opacity duration-260 ${
+      className={`fixed inset-0 z-[100] flex flex-col items-center justify-center transition-opacity duration-300 ${
         fading ? 'opacity-0 pointer-events-none' : 'opacity-100'
       }`}
-      style={{ transitionTimingFunction: 'var(--ease-editorial)' }}
+      style={{
+        backgroundColor: 'var(--pg-bg)',
+        transitionTimingFunction: 'var(--ease-liquid)',
+      }}
     >
-      <div className="flex flex-col items-center gap-4 px-6 text-center">
-        <div className="flex h-16 w-16 items-center justify-center rounded-xl border border-[var(--pg-border)] bg-[var(--pg-surface-elevated)] text-[var(--pg-text-primary)] shadow-sm">
+      {/* Subtle matching ambient light so theme reveal feels seamless */}
+      <div className="pg-ambient-layer" aria-hidden="true">
+        <div className="pg-ambient-field pg-ambient-teal" />
+        <div className="pg-ambient-field pg-ambient-indigo" />
+      </div>
+
+      <div className="relative z-10 flex flex-col items-center gap-4 px-6 text-center">
+        <div className="pg-glass flex h-16 w-16 items-center justify-center rounded-2xl text-[var(--pg-text-primary)]">
           <BrandMark size={38} animated />
         </div>
-        <div className="pg-wordmark-reveal space-y-1">
-          <div className="flex items-center justify-center gap-2">
-            <span className="font-serif text-2xl font-medium tracking-tight text-[var(--pg-text-primary)]">
-              PolicyGuard
-            </span>
-            <span className="font-mono text-[10px] font-semibold uppercase tracking-[0.16em] text-[var(--pg-accent-dark)] dark:text-[var(--pg-accent)] border border-[var(--pg-accent)]/40 px-1.5 py-0.5 rounded">
-              AI
-            </span>
-          </div>
-          <p className="text-xs tracking-wide text-[var(--pg-text-secondary)]">
-            Clarity before every decision.
-          </p>
-        </div>
+        <span className="pg-wordmark-reveal font-display text-[22px] font-semibold tracking-tight text-[var(--pg-text-primary)]">
+          PolicyGuard
+        </span>
       </div>
     </div>
   );

@@ -19,7 +19,7 @@ export function ToastStack({
   return (
     <div
       aria-live="polite"
-      className="fixed bottom-5 right-5 z-[80] flex flex-col gap-2.5 max-w-sm w-[calc(100vw-2.5rem)] pointer-events-none"
+      className="fixed bottom-24 md:bottom-6 right-4 md:right-6 z-[80] flex flex-col gap-2 max-w-xs sm:max-w-sm w-[calc(100vw-2rem)] pointer-events-none"
     >
       {toasts.map((t) => {
         const Icon =
@@ -35,15 +35,15 @@ export function ToastStack({
           <div
             key={t.id}
             role={t.tone === 'error' ? 'alert' : 'status'}
-            className="pg-glass-modal pg-animate-modal pointer-events-auto rounded-lg px-4 py-3 flex items-start gap-3 text-sm text-[var(--pg-text-primary)]"
+            className="pg-glass-modal pg-animate-modal pointer-events-auto rounded-2xl px-4 py-3 flex items-center gap-3 text-[13.5px] text-[var(--pg-text-primary)]"
           >
-            <Icon className="h-4 w-4 shrink-0 mt-0.5" style={{ color: accent }} aria-hidden="true" />
-            <span className="flex-1 leading-snug text-[13px]">{t.message}</span>
+            <Icon className="h-4.5 w-4.5 shrink-0" style={{ color: accent }} aria-hidden="true" />
+            <span className="flex-1 leading-snug">{t.message}</span>
             <button
               type="button"
               aria-label="Dismiss notification"
               onClick={() => onDismiss(t.id)}
-              className="text-[var(--pg-text-secondary)] hover:text-[var(--pg-text-primary)] cursor-pointer p-0.5"
+              className="inline-flex h-7 w-7 items-center justify-center rounded-lg text-[var(--pg-text-muted)] hover:text-[var(--pg-text-primary)] hover:bg-[var(--pg-divider)] transition-colors cursor-pointer shrink-0"
             >
               <X className="h-3.5 w-3.5" aria-hidden="true" />
             </button>

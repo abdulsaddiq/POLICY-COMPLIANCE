@@ -6,18 +6,18 @@ export function verdictTokens(verdict: Verdict): {
   label: string;
   fg: string;
   bg: string;
+  glass: string;
   border: string;
   Icon: typeof CheckCircle2;
-  stampLabel: string;
 } {
   if (verdict === 'Compliant') {
     return {
       label: 'Compliant',
       fg: 'var(--pg-compliant)',
       bg: 'var(--pg-compliant-bg)',
+      glass: 'var(--pg-compliant-glass)',
       border: 'var(--pg-compliant-border)',
       Icon: CheckCircle2,
-      stampLabel: 'Policy Aligned',
     };
   }
   if (verdict === 'Non-Compliant') {
@@ -25,21 +25,24 @@ export function verdictTokens(verdict: Verdict): {
       label: 'Non-Compliant',
       fg: 'var(--pg-non-compliant)',
       bg: 'var(--pg-non-compliant-bg)',
+      glass: 'var(--pg-non-compliant-glass)',
       border: 'var(--pg-non-compliant-border)',
       Icon: ShieldAlert,
-      stampLabel: 'Restriction Identified',
     };
   }
   return {
     label: 'Requires Approval',
     fg: 'var(--pg-approval)',
     bg: 'var(--pg-approval-bg)',
+    glass: 'var(--pg-approval-glass)',
     border: 'var(--pg-approval-border)',
     Icon: AlertCircle,
-    stampLabel: 'Escalation Required',
   };
 }
 
+/**
+ * Clean semantic verdict indicator pairing icon + explicit text label (no hue-only state).
+ */
 export function VerdictIndicator({
   verdict,
   size = 'md',
@@ -47,19 +50,19 @@ export function VerdictIndicator({
   verdict: Verdict;
   size?: 'sm' | 'md' | 'lg';
 }) {
-  const { fg, bg, border, Icon } = verdictTokens(verdict);
-  const sizeClass =
+  const { fg, Icon } = verdictTokens(verdict);
+  const textClass =
     size === 'lg'
-      ? 'px-3.5 py-1.5 text-sm font-semibold gap-2'
+      ? 'text-[15px] font-semibold gap-2'
       : size === 'sm'
-        ? 'px-2 py-0.5 text-[11px] font-semibold gap-1.5'
-        : 'px-2.5 py-1 text-xs font-semibold gap-1.5';
-  const iconSize = size === 'lg' ? 'h-4 w-4' : size === 'sm' ? 'h-3 w-3' : 'h-3.5 w-3.5';
+        ? 'text-[12.5px] font-semibold gap-1.5'
+        : 'text-[13.5px] font-semibold gap-1.5';
+  const iconSize = size === 'lg' ? 'h-4.5 w-4.5' : size === 'sm' ? 'h-3.5 w-3.5' : 'h-4 w-4';
 
   return (
     <span
-      style={{ color: fg, backgroundColor: bg, borderColor: border }}
-      className={`inline-flex items-center rounded border whitespace-nowrap shrink-0 tracking-[0.01em] ${sizeClass}`}
+      style={{ color: fg }}
+      className={`inline-flex items-center whitespace-nowrap shrink-0 ${textClass}`}
     >
       <Icon className={`${iconSize} shrink-0`} aria-hidden="true" />
       <span>{verdict}</span>
@@ -68,28 +71,109 @@ export function VerdictIndicator({
 }
 
 /**
- * Refined governance stamp displayed on compliance results (no neon/confetti).
+ * Signature animated SVG seal for compliance verdicts (~420–520ms ring & glyph draw).
  */
-export function VerdictSeal({ verdict }: { verdict: Verdict }) {
-  const { fg, bg, border, Icon } = verdictTokens(verdict);
+export function VerdictSeal({
+  verdict,
+  size = 64,
+}: {
+  verdict: Verdict;
+  size?: number;
+}) {
+  const { fg, bg, border } = verdictTokens(verdict);
+
   return (
     <div
-      style={{ color: fg, backgroundColor: bg, borderColor: border }}
-      className="pg-animate-seal flex h-14 w-14 sm:h-16 sm:w-16 items-center justify-center rounded-xl border shrink-0 shadow-xs"
+      style={{
+        backgroundColor: bg,
+        borderColor: border,
+        width: size,
+        height: size,
+      }}
+      className="pg-animate-seal rounded-2xl border flex items-center justify-center shrink-0"
       aria-hidden="true"
     >
-      <div
-        style={{ borderColor: border }}
-        className="flex h-10 w-10 sm:h-12 sm:w-12 items-center justify-center rounded-lg border border-dashed"
+      <svg
+        width={Math.round(size * 0.68)}
+        height={Math.round(size * 0.68)}
+        viewBox="0 0 60 60"
+        fill="none"
+        xmlns="http://www.w3.org/2000/svg"
       >
-        <Icon className="h-6 w-6 sm:h-7 sm:w-7 stroke-[1.9]" />
-      </div>
+        {/* Outer animated verification ring */}
+        <circle
+          cx="30"
+          cy="30"
+          r="25"
+          stroke={fg}
+          strokeWidth="2.5"
+          strokeOpacity="0.22"
+        />
+        <circle
+          cx="30"
+          cy="30"
+          r="25"
+          stroke={fg}
+          strokeWidth="2.5"
+          strokeLinecap="round"
+          transform="rotate(-90 30 30)"
+          className="pg-seal-ring"
+        />
+
+        {verdict === 'Compliant' && (
+          <path
+            d="M19.5 30.8L26.8 38.2L41 22.5"
+            stroke={fg}
+            strokeWidth="3.4"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            className="pg-seal-glyph"
+          />
+        )}
+
+        {verdict === 'Non-Compliant' && (
+          <>
+            <path
+              d="M22 22L38 38"
+              stroke={fg}
+              strokeWidth="3.2"
+              strokeLinecap="round"
+              className="pg-seal-glyph"
+            />
+            <path
+              d="M38 22L22 38"
+              stroke={fg}
+              strokeWidth="3.2"
+              strokeLinecap="round"
+              className="pg-seal-glyph"
+            />
+          </>
+        )}
+
+        {verdict === 'Requires Approval' && (
+          <>
+            <path
+              d="M30 19V33"
+              stroke={fg}
+              strokeWidth="3.4"
+              strokeLinecap="round"
+              className="pg-seal-glyph"
+            />
+            <circle
+              cx="30"
+              cy="40.5"
+              r="2.2"
+              fill={fg}
+            />
+          </>
+        )}
+      </svg>
     </div>
   );
 }
 
 /**
- * Safely highlights an exact quote substring inside chunk text using React nodes (no HTML injection).
+ * Safely highlights an exact quote substring inside policy text using React nodes (no HTML injection).
  */
 export function HighlightedQuoteText({ text, quote }: { text: string; quote?: string }) {
   if (!quote || quote.trim().length < 6) {
@@ -130,7 +214,10 @@ export function HighlightedQuoteText({ text, quote }: { text: string; quote?: st
   return (
     <span className="whitespace-pre-wrap text-[var(--pg-text-primary)] leading-relaxed">
       {before}
-      <mark className="bg-[#EFE2C4] text-[#202224] dark:bg-[#D2B582]/28 dark:text-[#F6ECDA] rounded-[2px] px-1 py-0.5 font-medium">
+      <mark
+        style={{ backgroundColor: 'var(--pg-mark-bg)', color: 'var(--pg-mark-fg)' }}
+        className="rounded px-1 py-0.5 font-medium"
+      >
         {found}
       </mark>
       {after}

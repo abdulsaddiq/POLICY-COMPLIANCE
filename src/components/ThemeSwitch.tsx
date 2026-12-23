@@ -1,48 +1,43 @@
 import React from 'react';
-import { Monitor, Moon, Sun } from 'lucide-react';
+import { Moon, Sun } from 'lucide-react';
 
-export type ThemeMode = 'light' | 'dark' | 'system';
-
-const OPTIONS: Array<{ value: ThemeMode; label: string; Icon: typeof Sun }> = [
-  { value: 'light', label: 'Light', Icon: Sun },
-  { value: 'dark', label: 'Dark', Icon: Moon },
-  { value: 'system', label: 'System', Icon: Monitor },
-];
+export type ResolvedTheme = 'light' | 'dark';
 
 export function ThemeSwitch({
-  mode,
-  onChange,
+  theme,
+  onToggle,
 }: {
-  mode: ThemeMode;
-  onChange: (next: ThemeMode) => void;
+  theme: ResolvedTheme;
+  onToggle: () => void;
 }) {
+  const isDark = theme === 'dark';
+  const nextLabel = isDark ? 'Switch to light theme' : 'Switch to dark theme';
+
   return (
-    <div
-      role="radiogroup"
-      aria-label="Color theme"
-      className="inline-flex items-center rounded-md border border-[var(--pg-border)] bg-[var(--pg-surface-elevated)] p-0.5"
+    <button
+      type="button"
+      onClick={onToggle}
+      aria-label={nextLabel}
+      title={nextLabel}
+      aria-pressed={isDark}
+      className="pg-btn relative inline-flex h-10 w-10 items-center justify-center rounded-xl border border-[var(--pg-border-subtle)] bg-[var(--pg-surface-elevated)]/70 text-[var(--pg-text-primary)] hover:border-[var(--pg-primary)]/45 hover:bg-[var(--pg-accent-soft)] cursor-pointer shrink-0 overflow-hidden"
     >
-      {OPTIONS.map(({ value, label, Icon }) => {
-        const active = mode === value;
-        return (
-          <button
-            key={value}
-            type="button"
-            role="radio"
-            aria-checked={active}
-            aria-label={`${label} theme`}
-            title={`${label} theme`}
-            onClick={() => onChange(value)}
-            className={`pg-btn inline-flex h-7 w-7 items-center justify-center rounded-[4px] cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-1 ${
-              active
-                ? 'bg-[var(--pg-primary)] text-[var(--pg-primary-fg)] shadow-xs'
-                : 'text-[var(--pg-text-secondary)] hover:text-[var(--pg-text-primary)]'
-            }`}
-          >
-            <Icon className="h-3.5 w-3.5" aria-hidden="true" />
-          </button>
-        );
-      })}
-    </div>
+      <Sun
+        className={`h-[18px] w-[18px] absolute transition-all duration-250 ease-out ${
+          isDark
+            ? 'rotate-90 scale-0 opacity-0'
+            : 'rotate-0 scale-100 opacity-100'
+        }`}
+        aria-hidden="true"
+      />
+      <Moon
+        className={`h-[18px] w-[18px] absolute transition-all duration-250 ease-out ${
+          isDark
+            ? 'rotate-0 scale-100 opacity-100'
+            : '-rotate-90 scale-0 opacity-0'
+        }`}
+        aria-hidden="true"
+      />
+    </button>
   );
 }

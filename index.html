@@ -2,43 +2,40 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>PolicyGuard — AI Policy Compliance Assistant</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <title>PolicyGuard — Am I allowed to do this?</title>
     <meta
       name="description"
-      content="Clarity before every decision. Evidence-backed policy compliance assessment system using retrieval-augmented generation, persistent PDF indexing, reranking, verified citations, and structured Gemini verdicts."
+      content="Describe what you're planning and check it against your company policies in seconds with clear answers and supporting policy quotes."
     />
-    <meta property="og:title" content="PolicyGuard — AI Policy Compliance Assistant" />
+    <meta property="og:title" content="PolicyGuard — Am I allowed to do this?" />
     <meta
       property="og:description"
-      content="Clarity before every decision. Evidence-backed policy compliance assessment system using retrieval-augmented generation."
+      content="Describe what you're planning and check it against your company policies in seconds."
     />
     <meta property="og:type" content="website" />
     <meta name="twitter:card" content="summary_large_image" />
     <link
       rel="icon"
       type="image/svg+xml"
-      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%23191C1F'/%3E%3Cpath d='M9 6h10l5 5v10c0 2.5-3.2 4.5-8 5.8-4.8-1.3-8-3.3-8-5.8V7a1 1 0 0 1 1-1z' fill='none' stroke='%23D2B582' stroke-width='1.75' stroke-linejoin='round'/%3E%3Cpath d='M19 6v5h5' fill='none' stroke='%23D2B582' stroke-width='1.5' stroke-linejoin='round'/%3E%3Cpath d='M12 16.5l2.8 2.8 5.5-5.8' fill='none' stroke='%238CC3AE' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23080F1E'/%3E%3Cpath d='M8.5 5.5H19L23.5 10V20.2C23.5 23.4 20.3 25.8 16 27.2C11.7 25.8 8.5 23.4 8.5 20.2V5.5Z' fill='none' stroke='%23F4F7FC' stroke-width='1.75' stroke-linejoin='round'/%3E%3Cpath d='M19 5.5V10H23.5' fill='none' stroke='%2342D9C1' stroke-width='1.6' stroke-linejoin='round'/%3E%3Cpath d='M12.2 16.5L14.9 19.2L20 13.8' fill='none' stroke='%2342D9C1' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"
     />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
-      href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=Manrope:wght@400;500;600;700&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;1,6..72,400&display=swap"
+      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Sora:wght@400;500;600;700&display=swap"
       rel="stylesheet"
     />
     <script>
       (function () {
         try {
-          var mode = localStorage.getItem('pg_theme_mode');
-          if (!mode) {
-            var legacy = localStorage.getItem('pg_theme');
-            mode = legacy === 'dark' || legacy === 'light' ? legacy : 'system';
-          }
+          var saved = localStorage.getItem('pg_theme_mode');
+          var mode = saved === 'dark' || saved === 'light' ? saved : null;
           var prefersDark =
             window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
-          var isDark = mode === 'dark' || (mode === 'system' && prefersDark);
+          var isDark = mode ? mode === 'dark' : prefersDark;
           document.documentElement.classList.toggle('dark', isDark);
-          document.documentElement.dataset.themeMode = mode;
+          document.documentElement.dataset.theme = isDark ? 'dark' : 'light';
         } catch (e) {}
       })();
     </script>
