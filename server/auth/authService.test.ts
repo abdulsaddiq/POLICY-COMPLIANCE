@@ -18,6 +18,14 @@ import {
   validatePassword,
   verifyPassword,
 } from './authService';
+import {
+  generateOtpCode,
+  hashOtpCode,
+  isValidOtpCode,
+  maskDestination,
+  OTP_MAX_ATTEMPTS,
+  verifyOtpHash,
+} from './otpService';
 import { PolicyDatabase } from '../database/db';
 
 test('normalizes emails and phone numbers accurately', () => {
@@ -226,6 +234,108 @@ test('SQLite persists users, sessions, phone suffix lookup, and multi-user isola
     assert.equal(db.listDocuments({ userId: u1.id, isAdmin: true }).length, 1); // only private.pdf
     assert.equal(db.listDocuments({ userId: u2.id, isAdmin: false }).length, 1); // sample still intact
     assert.equal(db.getAllChunks(true, { userId: u2.id, isAdmin: false }).length, 1);
+  } finally {
+    db.close();
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test('OTP generation, salted hashing, verification, and destination masking', () => {
+  const code = generateOtpCode();
+  assert.equal(isValidOtpCode(code), true);
+  assert.equal(isValidOtpCode('12345'), false);
+  assert.equal(isValidOtpCode('abcdef'), false);
+
+  const hash1 = hashOtpCode(code, 'signup', 'maya@example.com');
+  const hash2 = hashOtpCode(code, 'signup', 'maya@example.com');
+  assert.notEqual(hash1, hash2);
+
+  assert.equal(verifyOtpHash(code, 'signup', 'MAYA@example.com', hash1), true);
+  assert.equal(verifyOtpHash(code, 'password_reset', 'maya@example.com', hash1), false);
+  assert.equal(verifyOtpHash(code, 'signup', 'other@example.com', hash1), false);
+  assert.equal(verifyOtpHash('000000', 'signup', 'maya@example.com', hash1), false);
+
+  assert.equal(maskDestination('maya.sharma@company.com', 'email'), 'ma***@company.com');
+  assert.equal(maskDestination('+919876543210', 'phone'), '+****3210');
+});
+
+test('SQLite OTP lifecycle: attempt lockout, single-use consumption, reset token, and session revocation', () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'pg-otp-test-'));
+  const dbPath = path.join(tmpDir, 'test.db');
+  const db = new PolicyDatabase(dbPath);
+
+  try {
+    const user = db.createUser({
+      id: 'usr_otp',
+      fullName: 'Riya Verma',
+      email: 'riya@example.com',
+      phone: '+919811122233',
+      phoneSuffix: '9811122233',
+      role: 'member',
+      organization: 'Ops',
+      passwordHash: hashPassword('OldPassword1!'),
+    });
+
+    // Create two active sessions to verify revocation on reset
+    const tok1 = hashSessionToken(generateSessionToken());
+    const tok2 = hashSessionToken(generateSessionToken());
+    const sessionExp = new Date(Date.now() + 60_000).toISOString();
+    db.createSession({ id: 's1', tokenHash: tok1, userId: user.id, expiresAt: sessionExp, userAgent: 'a' });
+    db.createSession({ id: 's2', tokenHash: tok2, userId: user.id, expiresAt: sessionExp, userAgent: 'b' });
+    assert.ok(db.getSessionWithUser(tok1));
+    assert.ok(db.getSessionWithUser(tok2));
+
+    // Attempt counter & invalidation
+    const code = '482910';
+    db.createOtpChallenge({
+      id: 'otp_signup_1',
+      purpose: 'signup',
+      channel: 'email',
+      destination: 'new@example.com',
+      userId: null,
+      codeHash: hashOtpCode(code, 'signup', 'new@example.com'),
+      maxAttempts: OTP_MAX_ATTEMPTS,
+      expiresAt: new Date(Date.now() + 600_000).toISOString(),
+    });
+    assert.equal(db.incrementOtpAttempts('otp_signup_1'), 1);
+    assert.equal(db.incrementOtpAttempts('otp_signup_1'), 2);
+    assert.equal(db.consumeOtpChallenge('otp_signup_1'), true);
+    assert.equal(db.consumeOtpChallenge('otp_signup_1'), false); // single-use
+
+    // Password reset challenge -> verify -> reset token -> consume -> revoke sessions
+    const resetCode = '739104';
+    db.createOtpChallenge({
+      id: 'otp_reset_1',
+      purpose: 'password_reset',
+      channel: 'phone',
+      destination: '+919811122233',
+      userId: user.id,
+      codeHash: hashOtpCode(resetCode, 'password_reset', '+919811122233'),
+      maxAttempts: OTP_MAX_ATTEMPTS,
+      expiresAt: new Date(Date.now() + 600_000).toISOString(),
+    });
+    assert.equal(db.getLatestOtpChallenge('password_reset', '+919811122233')?.id, 'otp_reset_1');
+
+    const resetToken = generateSessionToken();
+    const resetTokenHash = hashSessionToken(resetToken);
+    db.markOtpVerifiedWithResetToken(
+      'otp_reset_1',
+      resetTokenHash,
+      new Date(Date.now() + 900_000).toISOString()
+    );
+
+    const found = db.getOtpChallengeByResetTokenHash(resetTokenHash);
+    assert.equal(found?.id, 'otp_reset_1');
+    assert.ok(found?.verifiedAt);
+    assert.equal(db.consumeOtpChallenge('otp_reset_1'), true);
+
+    db.updateUserPassword(user.id, hashPassword('NewPassword2!'));
+    db.deleteAllUserSessions(user.id);
+
+    assert.equal(db.getSessionWithUser(tok1), null);
+    assert.equal(db.getSessionWithUser(tok2), null);
+    assert.equal(verifyPassword('NewPassword2!', db.getUserById(user.id)!.passwordHash), true);
+    assert.equal(verifyPassword('OldPassword1!', db.getUserById(user.id)!.passwordHash), false);
   } finally {
     db.close();
     fs.rmSync(tmpDir, { recursive: true, force: true });

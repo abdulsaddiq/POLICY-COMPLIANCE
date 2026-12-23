@@ -49,6 +49,23 @@ export interface UserScope {
   isAdmin: boolean;
 }
 
+export interface OtpChallengeRecord {
+  id: string;
+  purpose: 'signup' | 'password_reset';
+  channel: 'email' | 'phone';
+  destination: string;
+  userId: string | null;
+  codeHash: string;
+  attempts: number;
+  maxAttempts: number;
+  expiresAt: string;
+  verifiedAt: string | null;
+  resetTokenHash: string | null;
+  resetExpiresAt: string | null;
+  consumedAt: string | null;
+  createdAt: string;
+}
+
 export interface PolicyChunk {
   id: string;
   documentId: string;

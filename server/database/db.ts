@@ -10,6 +10,7 @@ import type {
   EvaluationCaseResult,
   EvaluationMetricsSummary,
   EvaluationRunRecord,
+  OtpChallengeRecord,
   PolicyChunk,
   PolicyDocument,
   UserRole,
@@ -169,6 +170,27 @@ export class PolicyDatabase {
 
       CREATE INDEX IF NOT EXISTS idx_sessions_user_id ON sessions(user_id);
       CREATE INDEX IF NOT EXISTS idx_sessions_expires_at ON sessions(expires_at);
+
+      CREATE TABLE IF NOT EXISTS otp_challenges (
+        id TEXT PRIMARY KEY,
+        purpose TEXT NOT NULL CHECK (purpose IN ('signup', 'password_reset')),
+        channel TEXT NOT NULL CHECK (channel IN ('email', 'phone')),
+        destination TEXT NOT NULL,
+        user_id TEXT,
+        code_hash TEXT NOT NULL,
+        attempts INTEGER NOT NULL DEFAULT 0,
+        max_attempts INTEGER NOT NULL DEFAULT 5,
+        expires_at TEXT NOT NULL,
+        verified_at TEXT,
+        reset_token_hash TEXT UNIQUE,
+        reset_expires_at TEXT,
+        consumed_at TEXT,
+        created_at TEXT NOT NULL,
+        FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_otp_lookup ON otp_challenges(purpose, destination, created_at DESC);
+      CREATE INDEX IF NOT EXISTS idx_otp_expires ON otp_challenges(expires_at);
     `);
 
     // Safe additive migrations preserving every existing policy & assessment row
@@ -570,10 +592,116 @@ export class PolicyDatabase {
       .run(userId, keepSessionId);
   }
 
+  deleteAllUserSessions(userId: string): void {
+    this.db.prepare(`DELETE FROM sessions WHERE user_id = ?`).run(userId);
+  }
+
   deleteExpiredSessions(): void {
     this.db
       .prepare(`DELETE FROM sessions WHERE expires_at <= ?`)
       .run(new Date().toISOString());
+  }
+
+  // OTP challenges (signup verification & password reset)
+  invalidateActiveOtpChallenges(purpose: 'signup' | 'password_reset', destination: string): void {
+    const now = new Date().toISOString();
+    this.db
+      .prepare(
+        `UPDATE otp_challenges SET consumed_at = ? WHERE purpose = ? AND lower(destination) = lower(?) AND consumed_at IS NULL`
+      )
+      .run(now, purpose, destination);
+  }
+
+  createOtpChallenge(params: {
+    id: string;
+    purpose: 'signup' | 'password_reset';
+    channel: 'email' | 'phone';
+    destination: string;
+    userId: string | null;
+    codeHash: string;
+    maxAttempts: number;
+    expiresAt: string;
+  }): OtpChallengeRecord {
+    const now = new Date().toISOString();
+    this.db
+      .prepare(`
+        INSERT INTO otp_challenges (
+          id, purpose, channel, destination, user_id, code_hash,
+          attempts, max_attempts, expires_at, verified_at, reset_token_hash,
+          reset_expires_at, consumed_at, created_at
+        ) VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?, NULL, NULL, NULL, NULL, ?)
+      `)
+      .run(
+        params.id,
+        params.purpose,
+        params.channel,
+        params.destination,
+        params.userId,
+        params.codeHash,
+        params.maxAttempts,
+        params.expiresAt,
+        now
+      );
+    const row = this.getOtpChallengeById(params.id);
+    if (!row) throw new Error('Failed to create OTP challenge.');
+    return row;
+  }
+
+  getOtpChallengeById(id: string): OtpChallengeRecord | null {
+    const row = this.db.prepare(`SELECT * FROM otp_challenges WHERE id = ? LIMIT 1`).get(id) as
+      | Record<string, unknown>
+      | undefined;
+    return row ? rowToOtpChallenge(row) : null;
+  }
+
+  getLatestOtpChallenge(purpose: 'signup' | 'password_reset', destination: string): OtpChallengeRecord | null {
+    const row = this.db
+      .prepare(
+        `SELECT * FROM otp_challenges WHERE purpose = ? AND lower(destination) = lower(?) ORDER BY created_at DESC LIMIT 1`
+      )
+      .get(purpose, destination) as Record<string, unknown> | undefined;
+    return row ? rowToOtpChallenge(row) : null;
+  }
+
+  incrementOtpAttempts(id: string): number {
+    this.db
+      .prepare(`UPDATE otp_challenges SET attempts = attempts + 1 WHERE id = ?`)
+      .run(id);
+    const row = this.db.prepare(`SELECT attempts FROM otp_challenges WHERE id = ? LIMIT 1`).get(id) as
+      | { attempts: number }
+      | undefined;
+    return row ? Number(row.attempts) : 0;
+  }
+
+  markOtpVerifiedWithResetToken(id: string, resetTokenHash: string, resetExpiresAt: string): void {
+    const now = new Date().toISOString();
+    this.db
+      .prepare(
+        `UPDATE otp_challenges SET verified_at = ?, reset_token_hash = ?, reset_expires_at = ? WHERE id = ? AND consumed_at IS NULL`
+      )
+      .run(now, resetTokenHash, resetExpiresAt, id);
+  }
+
+  getOtpChallengeByResetTokenHash(resetTokenHash: string): OtpChallengeRecord | null {
+    const row = this.db
+      .prepare(`SELECT * FROM otp_challenges WHERE reset_token_hash = ? LIMIT 1`)
+      .get(resetTokenHash) as Record<string, unknown> | undefined;
+    return row ? rowToOtpChallenge(row) : null;
+  }
+
+  consumeOtpChallenge(id: string): boolean {
+    const now = new Date().toISOString();
+    const res = this.db
+      .prepare(`UPDATE otp_challenges SET consumed_at = ? WHERE id = ? AND consumed_at IS NULL`)
+      .run(now, id);
+    return Number(res.changes || 0) === 1;
+  }
+
+  deleteExpiredOtpChallenges(): void {
+    const cutoff = new Date(Date.now() - 60 * 60 * 1000).toISOString();
+    this.db
+      .prepare(`DELETE FROM otp_challenges WHERE expires_at <= ? OR (consumed_at IS NOT NULL AND consumed_at <= ?)`)
+      .run(cutoff, cutoff);
   }
 
   listUsers(): AuthUserRecord[] {
@@ -1009,5 +1137,24 @@ function rowToEvalRun(row: Record<string, unknown>): EvaluationRunRecord {
     suiteSize: Number(row.suite_size),
     metrics: safeJsonParse<EvaluationMetricsSummary>(row.metrics_json, {} as EvaluationMetricsSummary),
     results: safeJsonParse<EvaluationCaseResult[]>(row.results_json, []),
+  };
+}
+
+function rowToOtpChallenge(row: Record<string, unknown>): OtpChallengeRecord {
+  return {
+    id: String(row.id),
+    purpose: String(row.purpose) as OtpChallengeRecord['purpose'],
+    channel: String(row.channel) as OtpChallengeRecord['channel'],
+    destination: String(row.destination),
+    userId: row.user_id ? String(row.user_id) : null,
+    codeHash: String(row.code_hash),
+    attempts: Number(row.attempts),
+    maxAttempts: Number(row.max_attempts),
+    expiresAt: String(row.expires_at),
+    verifiedAt: row.verified_at ? String(row.verified_at) : null,
+    resetTokenHash: row.reset_token_hash ? String(row.reset_token_hash) : null,
+    resetExpiresAt: row.reset_expires_at ? String(row.reset_expires_at) : null,
+    consumedAt: row.consumed_at ? String(row.consumed_at) : null,
+    createdAt: String(row.created_at),
   };
 }

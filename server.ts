@@ -28,6 +28,20 @@ import {
   validatePassword,
   verifyPassword,
 } from './server/auth/authService';
+import {
+  deliverOtpCode,
+  generateOtpCode,
+  hashOtpCode,
+  isOtpDeliveryConfigured,
+  isValidOtpCode,
+  maskDestination,
+  OTP_MAX_ATTEMPTS,
+  OTP_RESEND_COOLDOWN_SECONDS,
+  OTP_TTL_SECONDS,
+  RESET_TOKEN_TTL_SECONDS,
+  verifyOtpHash,
+  type OtpChannel,
+} from './server/auth/otpService';
 import type { AuthUserRecord, UserScope } from './server/types';
 import { GeminiEmbedder } from './server/ingestion/embedder';
 import { PolicyIndexer } from './server/ingestion/indexer';
@@ -135,8 +149,9 @@ async function bootstrap() {
       db.log('error', 'startup', `Sample policy seeding failed: ${err instanceof Error ? err.message : String(err)}`);
     });
 
-  // Prune expired sessions on startup
+  // Prune expired sessions and OTP challenges on startup
   db.deleteExpiredSessions();
+  db.deleteExpiredOtpChallenges();
 
   const app = express();
   app.set('trust proxy', 1);
@@ -144,6 +159,9 @@ async function bootstrap() {
 
   const loginLimiter = createRateLimiter({ windowMs: 10 * 60 * 1000, maxAttempts: 15 });
   const signupLimiter = createRateLimiter({ windowMs: 10 * 60 * 1000, maxAttempts: 12 });
+  const otpSendLimiter = createRateLimiter({ windowMs: 10 * 60 * 1000, maxAttempts: 10 });
+  const otpVerifyLimiter = createRateLimiter({ windowMs: 10 * 60 * 1000, maxAttempts: 20 });
+  const forgotLimiter = createRateLimiter({ windowMs: 10 * 60 * 1000, maxAttempts: 10 });
 
   function isSecureRequest(req: Request): boolean {
     if (req.secure) return true;
@@ -255,11 +273,31 @@ async function bootstrap() {
     res.json({ user: null, hasUsers });
   });
 
-  app.post('/api/auth/signup', (req: Request, res: Response) => {
-    const ipLimit = signupLimiter.check(clientKey(req, 'signup'));
+  function checkResendCooldown(purpose: 'signup' | 'password_reset', destination: string): number {
+    const latest = db.getLatestOtpChallenge(purpose, destination);
+    if (!latest) return 0;
+    const elapsedSec = Math.floor((Date.now() - Date.parse(latest.createdAt)) / 1000);
+    if (Number.isNaN(elapsedSec) || elapsedSec >= OTP_RESEND_COOLDOWN_SECONDS) return 0;
+    return Math.max(1, OTP_RESEND_COOLDOWN_SECONDS - elapsedSec);
+  }
+
+  function resolveSignupChannel(
+    requested: unknown,
+    email: string | null,
+    phone: string | null
+  ): { channel: OtpChannel; destination: string } | null {
+    if (requested === 'phone' && phone) return { channel: 'phone', destination: phone };
+    if (requested === 'email' && email) return { channel: 'email', destination: email };
+    if (email) return { channel: 'email', destination: email };
+    if (phone) return { channel: 'phone', destination: phone };
+    return null;
+  }
+
+  app.post('/api/auth/signup/request-otp', async (req: Request, res: Response) => {
+    const ipLimit = otpSendLimiter.check(clientKey(req, 'signup-otp'));
     if (!ipLimit.allowed) {
       res.status(429).json({
-        error: `Too many sign-up attempts. Please wait ${ipLimit.retryAfterSec} seconds and try again.`,
+        error: `Too many verification code requests. Please wait ${ipLimit.retryAfterSec} seconds and try again.`,
       });
       return;
     }
@@ -305,6 +343,181 @@ async function bootstrap() {
       return;
     }
 
+    const target = resolveSignupChannel(req.body?.channel, email, phone);
+    if (!target) {
+      res.status(400).json({ error: 'Choose an email address or phone number to verify.' });
+      return;
+    }
+
+    const cooldown = checkResendCooldown('signup', target.destination);
+    if (cooldown > 0) {
+      res.status(429).json({
+        error: `Please wait ${cooldown} seconds before requesting another code.`,
+        retryAfterSec: cooldown,
+      });
+      return;
+    }
+
+    const code = generateOtpCode();
+    const challengeId = `otp_${crypto.randomBytes(12).toString('hex')}`;
+    const expiresAt = new Date(Date.now() + OTP_TTL_SECONDS * 1000).toISOString();
+
+    db.invalidateActiveOtpChallenges('signup', target.destination);
+    db.createOtpChallenge({
+      id: challengeId,
+      purpose: 'signup',
+      channel: target.channel,
+      destination: target.destination,
+      userId: null,
+      codeHash: hashOtpCode(code, 'signup', target.destination),
+      maxAttempts: OTP_MAX_ATTEMPTS,
+      expiresAt,
+    });
+
+    try {
+      const delivery = await deliverOtpCode({
+        channel: target.channel,
+        destination: target.destination,
+        code,
+        purpose: 'signup',
+      });
+      db.log('info', 'auth', `Signup OTP issued via ${target.channel}`, {
+        deliveryMode: delivery.deliveryMode,
+      });
+      res.json({
+        ok: true,
+        challengeId,
+        channel: target.channel,
+        maskedDestination: maskDestination(target.destination, target.channel),
+        deliveryMode: delivery.deliveryMode,
+        ...(delivery.deliveryMode === 'preview' && delivery.previewCode
+          ? { previewCode: delivery.previewCode }
+          : {}),
+        expiresInSeconds: OTP_TTL_SECONDS,
+        resendAfterSeconds: OTP_RESEND_COOLDOWN_SECONDS,
+      });
+    } catch (err) {
+      db.consumeOtpChallenge(challengeId);
+      res.status(502).json({
+        error: err instanceof Error ? err.message : 'Could not send the verification code. Please try again.',
+      });
+    }
+  });
+
+  app.post('/api/auth/signup', (req: Request, res: Response) => {
+    const ipLimit = signupLimiter.check(clientKey(req, 'signup'));
+    if (!ipLimit.allowed) {
+      res.status(429).json({
+        error: `Too many sign-up attempts. Please wait ${ipLimit.retryAfterSec} seconds and try again.`,
+      });
+      return;
+    }
+
+    const nameCheck = validateFullName(req.body?.fullName);
+    if (!nameCheck.valid) {
+      res.status(400).json({ error: nameCheck.error });
+      return;
+    }
+
+    const rawEmail = typeof req.body?.email === 'string' ? req.body.email.trim() : '';
+    const rawPhone = typeof req.body?.phone === 'string' ? req.body.phone.trim() : '';
+    const email = rawEmail ? normalizeEmail(rawEmail) : null;
+    const phone = rawPhone ? normalizePhone(rawPhone) : null;
+
+    if (rawEmail && !email) {
+      res.status(400).json({ error: 'Please enter a valid email address.' });
+      return;
+    }
+    if (rawPhone && !phone) {
+      res.status(400).json({ error: 'Please enter a valid phone number (7 to 15 digits).' });
+      return;
+    }
+    if (!email && !phone) {
+      res.status(400).json({ error: 'Enter at least an email address or a phone number to create your account.' });
+      return;
+    }
+
+    const passwordCheck = validatePassword(req.body?.password);
+    if (!passwordCheck.valid) {
+      res.status(400).json({ error: passwordCheck.error });
+      return;
+    }
+
+    const otpChallengeId = typeof req.body?.otpChallengeId === 'string' ? req.body.otpChallengeId.trim() : '';
+    const otpCode = typeof req.body?.otpCode === 'string' ? req.body.otpCode.trim() : '';
+    if (!otpChallengeId || !isValidOtpCode(otpCode)) {
+      res.status(400).json({ error: 'Enter the 6-digit verification code sent to your email or phone.' });
+      return;
+    }
+
+    const challenge = db.getOtpChallengeById(otpChallengeId);
+    if (!challenge || challenge.purpose !== 'signup' || challenge.consumedAt) {
+      res.status(400).json({ error: 'This verification code is no longer valid. Request a new code.' });
+      return;
+    }
+
+    const expiresMs = Date.parse(challenge.expiresAt);
+    if (Number.isNaN(expiresMs) || expiresMs <= Date.now()) {
+      db.consumeOtpChallenge(challenge.id);
+      res.status(400).json({ error: 'This verification code has expired. Request a new code.' });
+      return;
+    }
+
+    if (challenge.attempts >= challenge.maxAttempts) {
+      db.consumeOtpChallenge(challenge.id);
+      res.status(429).json({ error: 'Too many incorrect attempts. Request a new verification code.' });
+      return;
+    }
+
+    const expectedDestination = challenge.channel === 'email' ? email : phone;
+    if (!expectedDestination || expectedDestination.toLowerCase() !== challenge.destination.toLowerCase()) {
+      res.status(400).json({
+        error: 'Your email or phone changed after the code was sent. Please request a new code.',
+      });
+      return;
+    }
+
+    if (
+      req.body?.verificationChannel &&
+      (req.body.verificationChannel === 'email' || req.body.verificationChannel === 'phone') &&
+      req.body.verificationChannel !== challenge.channel
+    ) {
+      res.status(400).json({ error: 'Verification channel mismatch. Please request a new code.' });
+      return;
+    }
+
+    if (!verifyOtpHash(otpCode, 'signup', challenge.destination, challenge.codeHash)) {
+      const attempts = db.incrementOtpAttempts(challenge.id);
+      const remaining = Math.max(0, challenge.maxAttempts - attempts);
+      if (remaining === 0) {
+        db.consumeOtpChallenge(challenge.id);
+        res.status(429).json({ error: 'Too many incorrect attempts. Request a new verification code.' });
+        return;
+      }
+      res.status(400).json({
+        error: `That code doesn't match. You have ${remaining} ${remaining === 1 ? 'attempt' : 'attempts'} left.`,
+      });
+      return;
+    }
+
+    if (email && db.getUserByEmail(email)) {
+      db.consumeOtpChallenge(challenge.id);
+      res.status(409).json({ error: 'An account with this email already exists. Try signing in instead.' });
+      return;
+    }
+
+    const phoneSuffix = phone ? formatPhoneSuffix(phone) : null;
+    if (phone && db.getUserByPhone(phone, phoneSuffix || undefined)) {
+      db.consumeOtpChallenge(challenge.id);
+      res.status(409).json({ error: 'An account with this phone number already exists. Try signing in instead.' });
+      return;
+    }
+
+    if (!db.consumeOtpChallenge(challenge.id)) {
+      res.status(400).json({ error: 'This verification code has already been used. Request a new code.' });
+      return;
+    }
+
     const isFirstUser = db.countUsers() === 0;
     const userId = `usr_${crypto.randomBytes(10).toString('hex')}`;
     const user = db.createUser({
@@ -322,6 +535,7 @@ async function bootstrap() {
       userId: user.id,
       hasEmail: Boolean(user.email),
       hasPhone: Boolean(user.phone),
+      verifiedVia: challenge.channel,
     });
 
     // Provision this new user's independent 10 pre-loaded sample policies immediately
@@ -336,6 +550,224 @@ async function bootstrap() {
     const rememberMe = req.body?.rememberMe !== false;
     const token = issueSession(req, res, user, rememberMe);
     res.status(201).json({ user: toPublicUser(user), token });
+  });
+
+  app.post('/api/auth/forgot-password/request', async (req: Request, res: Response) => {
+    const ipLimit = forgotLimiter.check(clientKey(req, 'forgot-otp'));
+    if (!ipLimit.allowed) {
+      res.status(429).json({
+        error: `Too many reset requests. Please wait ${ipLimit.retryAfterSec} seconds and try again.`,
+      });
+      return;
+    }
+
+    const parsed = detectIdentifier(req.body?.identifier);
+    if (parsed.type === 'invalid' || !parsed.value) {
+      res.status(400).json({ error: 'Enter a valid email address or phone number.' });
+      return;
+    }
+
+    const channel: OtpChannel = parsed.type === 'email' ? 'email' : 'phone';
+    const user =
+      channel === 'email'
+        ? db.getUserByEmail(parsed.value)
+        : db.getUserByPhone(parsed.value, formatPhoneSuffix(parsed.value));
+
+    const providerConfigured = isOtpDeliveryConfigured(channel);
+
+    if (!user) {
+      if (providerConfigured) {
+        // Avoid account enumeration when real email/SMS delivery is enabled
+        res.json({
+          ok: true,
+          channel,
+          maskedDestination: maskDestination(parsed.value, channel),
+          deliveryMode: 'sent',
+          expiresInSeconds: OTP_TTL_SECONDS,
+          resendAfterSeconds: OTP_RESEND_COOLDOWN_SECONDS,
+          message: `If an account exists for ${maskDestination(parsed.value, channel)}, we've sent a 6-digit reset code.`,
+        });
+        return;
+      }
+      res.status(404).json({
+        error: 'No account found with that email address or phone number.',
+      });
+      return;
+    }
+
+    const destination = channel === 'email' ? user.email || parsed.value : user.phone || parsed.value;
+    const cooldown = checkResendCooldown('password_reset', destination);
+    if (cooldown > 0) {
+      res.status(429).json({
+        error: `Please wait ${cooldown} seconds before requesting another code.`,
+        retryAfterSec: cooldown,
+      });
+      return;
+    }
+
+    const code = generateOtpCode();
+    const challengeId = `otp_${crypto.randomBytes(12).toString('hex')}`;
+    const expiresAt = new Date(Date.now() + OTP_TTL_SECONDS * 1000).toISOString();
+
+    db.invalidateActiveOtpChallenges('password_reset', destination);
+    db.createOtpChallenge({
+      id: challengeId,
+      purpose: 'password_reset',
+      channel,
+      destination,
+      userId: user.id,
+      codeHash: hashOtpCode(code, 'password_reset', destination),
+      maxAttempts: OTP_MAX_ATTEMPTS,
+      expiresAt,
+    });
+
+    try {
+      const delivery = await deliverOtpCode({
+        channel,
+        destination,
+        code,
+        purpose: 'password_reset',
+      });
+      db.log('info', 'auth', `Password reset OTP issued via ${channel}`, {
+        userId: user.id,
+        deliveryMode: delivery.deliveryMode,
+      });
+      res.json({
+        ok: true,
+        challengeId,
+        channel,
+        maskedDestination: maskDestination(destination, channel),
+        deliveryMode: delivery.deliveryMode,
+        ...(delivery.deliveryMode === 'preview' && delivery.previewCode
+          ? { previewCode: delivery.previewCode }
+          : {}),
+        expiresInSeconds: OTP_TTL_SECONDS,
+        resendAfterSeconds: OTP_RESEND_COOLDOWN_SECONDS,
+      });
+    } catch (err) {
+      db.consumeOtpChallenge(challengeId);
+      res.status(502).json({
+        error: err instanceof Error ? err.message : 'Could not send the reset code. Please try again.',
+      });
+    }
+  });
+
+  app.post('/api/auth/forgot-password/verify', (req: Request, res: Response) => {
+    const ipLimit = otpVerifyLimiter.check(clientKey(req, 'forgot-verify'));
+    if (!ipLimit.allowed) {
+      res.status(429).json({
+        error: `Too many verification attempts. Please wait ${ipLimit.retryAfterSec} seconds and try again.`,
+      });
+      return;
+    }
+
+    const challengeId = typeof req.body?.challengeId === 'string' ? req.body.challengeId.trim() : '';
+    const code = typeof req.body?.code === 'string' ? req.body.code.trim() : '';
+    if (!challengeId || !isValidOtpCode(code)) {
+      res.status(400).json({ error: 'Enter the 6-digit code we sent you.' });
+      return;
+    }
+
+    const challenge = db.getOtpChallengeById(challengeId);
+    if (!challenge || challenge.purpose !== 'password_reset' || challenge.consumedAt || !challenge.userId) {
+      res.status(400).json({ error: 'This reset code is no longer valid. Request a new code.' });
+      return;
+    }
+
+    const expiresMs = Date.parse(challenge.expiresAt);
+    if (Number.isNaN(expiresMs) || expiresMs <= Date.now()) {
+      db.consumeOtpChallenge(challenge.id);
+      res.status(400).json({ error: 'This reset code has expired. Request a new code.' });
+      return;
+    }
+
+    if (challenge.attempts >= challenge.maxAttempts) {
+      db.consumeOtpChallenge(challenge.id);
+      res.status(429).json({ error: 'Too many incorrect attempts. Request a new reset code.' });
+      return;
+    }
+
+    if (!verifyOtpHash(code, 'password_reset', challenge.destination, challenge.codeHash)) {
+      const attempts = db.incrementOtpAttempts(challenge.id);
+      const remaining = Math.max(0, challenge.maxAttempts - attempts);
+      if (remaining === 0) {
+        db.consumeOtpChallenge(challenge.id);
+        res.status(429).json({ error: 'Too many incorrect attempts. Request a new reset code.' });
+        return;
+      }
+      res.status(400).json({
+        error: `That code doesn't match. You have ${remaining} ${remaining === 1 ? 'attempt' : 'attempts'} left.`,
+      });
+      return;
+    }
+
+    const resetToken = generateSessionToken();
+    const resetExpiresAt = new Date(Date.now() + RESET_TOKEN_TTL_SECONDS * 1000).toISOString();
+    db.markOtpVerifiedWithResetToken(challenge.id, hashSessionToken(resetToken), resetExpiresAt);
+    res.json({
+      ok: true,
+      resetToken,
+      expiresInSeconds: RESET_TOKEN_TTL_SECONDS,
+    });
+  });
+
+  app.post('/api/auth/forgot-password/reset', (req: Request, res: Response) => {
+    const ipLimit = otpVerifyLimiter.check(clientKey(req, 'forgot-reset'));
+    if (!ipLimit.allowed) {
+      res.status(429).json({
+        error: `Too many requests. Please wait ${ipLimit.retryAfterSec} seconds and try again.`,
+      });
+      return;
+    }
+
+    const resetToken = typeof req.body?.resetToken === 'string' ? req.body.resetToken.trim() : '';
+    if (!resetToken || resetToken.length < 16 || resetToken.length > 256) {
+      res.status(400).json({ error: 'Your reset session is invalid. Please start over.' });
+      return;
+    }
+
+    const passwordCheck = validatePassword(req.body?.newPassword);
+    if (!passwordCheck.valid) {
+      res.status(400).json({ error: passwordCheck.error });
+      return;
+    }
+
+    const challenge = db.getOtpChallengeByResetTokenHash(hashSessionToken(resetToken));
+    if (
+      !challenge ||
+      challenge.purpose !== 'password_reset' ||
+      !challenge.verifiedAt ||
+      challenge.consumedAt ||
+      !challenge.userId ||
+      !challenge.resetExpiresAt
+    ) {
+      res.status(400).json({ error: 'Your reset session has expired or already been used. Please request a new code.' });
+      return;
+    }
+
+    const resetExpiresMs = Date.parse(challenge.resetExpiresAt);
+    if (Number.isNaN(resetExpiresMs) || resetExpiresMs <= Date.now()) {
+      db.consumeOtpChallenge(challenge.id);
+      res.status(400).json({ error: 'Your reset session has expired. Please request a new code.' });
+      return;
+    }
+
+    if (!db.consumeOtpChallenge(challenge.id)) {
+      res.status(400).json({ error: 'This reset link has already been used. Please request a new code.' });
+      return;
+    }
+
+    db.updateUserPassword(challenge.userId, hashPassword(req.body.newPassword));
+    db.deleteAllUserSessions(challenge.userId);
+    db.log('info', 'auth', 'Password reset completed via OTP', {
+      userId: challenge.userId,
+      channel: challenge.channel,
+    });
+
+    res.json({
+      ok: true,
+      message: 'Your password has been updated. Sign in with your new password.',
+    });
   });
 
   app.post('/api/auth/login', (req: Request, res: Response) => {

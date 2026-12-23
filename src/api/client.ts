@@ -8,12 +8,18 @@ import type {
   EvaluationCase,
   EvaluationCaseResult,
   EvaluationRunRecord,
+  ForgotPasswordRequestPayload,
+  ForgotPasswordResetPayload,
+  ForgotPasswordVerifyPayload,
+  ForgotPasswordVerifyResponse,
   IngestOutcome,
   LoginPayload,
+  OtpChallengeResponse,
   OverviewResponse,
   PipelineTrace,
   PolicyDocument,
   PolicyTextResponse,
+  SignupOtpRequestPayload,
   SignupPayload,
   UpdateProfilePayload,
 } from '../types';
@@ -67,6 +73,14 @@ export const api = {
     return authFetch('/api/auth/me').then((r) => parseJsonResponse<AuthMeResponse>(r, true));
   },
 
+  requestSignupOtp(payload: SignupOtpRequestPayload): Promise<OtpChallengeResponse> {
+    return authFetch('/api/auth/signup/request-otp', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }).then((r) => parseJsonResponse<OtpChallengeResponse>(r, true));
+  },
+
   async signup(payload: SignupPayload): Promise<AuthResponse> {
     const res = await authFetch('/api/auth/signup', {
       method: 'POST',
@@ -76,6 +90,30 @@ export const api = {
     const data = await parseJsonResponse<AuthResponse>(res, true);
     if (data.token) setInMemoryAuthToken(data.token);
     return data;
+  },
+
+  forgotPasswordRequest(payload: ForgotPasswordRequestPayload): Promise<OtpChallengeResponse> {
+    return authFetch('/api/auth/forgot-password/request', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }).then((r) => parseJsonResponse<OtpChallengeResponse>(r, true));
+  },
+
+  forgotPasswordVerify(payload: ForgotPasswordVerifyPayload): Promise<ForgotPasswordVerifyResponse> {
+    return authFetch('/api/auth/forgot-password/verify', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }).then((r) => parseJsonResponse<ForgotPasswordVerifyResponse>(r, true));
+  },
+
+  forgotPasswordReset(payload: ForgotPasswordResetPayload): Promise<{ ok: boolean; message: string }> {
+    return authFetch('/api/auth/forgot-password/reset', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }).then((r) => parseJsonResponse<{ ok: boolean; message: string }>(r, true));
   },
 
   async login(payload: LoginPayload): Promise<AuthResponse> {

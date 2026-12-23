@@ -32,6 +32,28 @@ export interface AuthMeResponse {
   hasUsers: boolean;
 }
 
+export type OtpChannel = 'email' | 'phone';
+
+export interface OtpChallengeResponse {
+  ok: boolean;
+  challengeId?: string;
+  channel?: OtpChannel;
+  maskedDestination?: string;
+  deliveryMode: 'sent' | 'preview';
+  previewCode?: string;
+  expiresInSeconds?: number;
+  resendAfterSeconds?: number;
+  message?: string;
+}
+
+export interface SignupOtpRequestPayload {
+  fullName: string;
+  email?: string;
+  phone?: string;
+  password: string;
+  channel?: OtpChannel;
+}
+
 export interface SignupPayload {
   fullName: string;
   email?: string;
@@ -39,6 +61,29 @@ export interface SignupPayload {
   organization?: string;
   password: string;
   rememberMe?: boolean;
+  otpChallengeId: string;
+  otpCode: string;
+  verificationChannel?: OtpChannel;
+}
+
+export interface ForgotPasswordRequestPayload {
+  identifier: string;
+}
+
+export interface ForgotPasswordVerifyPayload {
+  challengeId: string;
+  code: string;
+}
+
+export interface ForgotPasswordVerifyResponse {
+  ok: boolean;
+  resetToken: string;
+  expiresInSeconds: number;
+}
+
+export interface ForgotPasswordResetPayload {
+  resetToken: string;
+  newPassword: string;
 }
 
 export interface LoginPayload {
