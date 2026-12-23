@@ -13,6 +13,23 @@ interface SamplePolicySpec {
   }>;
 }
 
+/**
+ * Exactly 10 curated sample policies automatically provisioned into every
+ * user's independent workspace (balanced across Corporate, Jobs & HR, and Colleges).
+ */
+export const DEFAULT_USER_SAMPLE_FILENAMES: string[] = [
+  'sample_travel_policy.pdf',
+  'sample_expense_policy.pdf',
+  'sample_procurement_policy.pdf',
+  'sample_data_security_policy.pdf',
+  'sample_remote_work_policy.pdf',
+  'sample_leave_attendance_policy.pdf',
+  'sample_job_recruitment_policy.pdf',
+  'sample_freelance_moonlighting_policy.pdf',
+  'sample_college_attendance_policy.pdf',
+  'sample_college_exam_integrity_policy.pdf',
+];
+
 export const SAMPLE_POLICY_SPECS: SamplePolicySpec[] = [
   {
     filename: 'sample_travel_policy.pdf',

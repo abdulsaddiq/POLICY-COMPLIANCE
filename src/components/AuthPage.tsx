@@ -254,7 +254,7 @@ export function AuthPage({
 
           <div className="flex items-center gap-2.5 text-[13.5px] text-[var(--pg-text-secondary)]">
             <ShieldCheck className="h-4.5 w-4.5 text-[var(--pg-accent)] shrink-0" aria-hidden="true" />
-            <span>16 company, job &amp; college policy PDFs ready the moment you sign in.</span>
+            <span>10 company, job &amp; college policy PDFs ready the moment you sign in.</span>
           </div>
         </section>
 

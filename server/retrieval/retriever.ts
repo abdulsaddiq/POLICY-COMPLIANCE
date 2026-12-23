@@ -1,6 +1,6 @@
 import type { AppSettings } from '../config/settings';
 import type { PolicyDatabase } from '../database/db';
-import type { EvidenceSnapshotItem, PolicyChunk, RetrievedCandidate } from '../types';
+import type { EvidenceSnapshotItem, PolicyChunk, RetrievedCandidate, UserScope } from '../types';
 import { cosineSimilarity, type GeminiEmbedder } from '../ingestion/embedder';
 
 const STOP_WORDS = new Set([
@@ -185,8 +185,8 @@ export class PolicyRetriever {
     private embedder: GeminiEmbedder
   ) {}
 
-  async retrieveAndRerank(proposal: string, subQueries: string[]): Promise<RetrievalResult> {
-    const chunks = this.db.getAllChunks(true);
+  async retrieveAndRerank(proposal: string, subQueries: string[], scope?: UserScope): Promise<RetrievalResult> {
+    const chunks = this.db.getAllChunks(true, scope);
     if (chunks.length === 0) {
       throw new Error('No policy documents are indexed. Upload and index at least one policy PDF before checking compliance.');
     }

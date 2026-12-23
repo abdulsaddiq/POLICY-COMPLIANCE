@@ -46,7 +46,7 @@ export function validatePdfBuffer(buffer: Buffer, maxBytes: number): { valid: bo
     }
     return { valid: false, error: 'Invalid file type: missing %PDF- header signature.' };
   }
-  if (!buffer.subarray(Math.max(0, buffer.length - 8192)).toString('latin1').includes('%%EOF')) {
+  if (!buffer.subarray(Math.max(0, buffer.length - 65536)).toString('latin1').includes('%%EOF')) {
     return { valid: false, error: 'PDF appears truncated or corrupted (missing %%EOF marker).' };
   }
   return { valid: true };
@@ -62,29 +62,42 @@ export async function extractPdfFromBuffer(
     throw new Error(validation.error);
   }
 
-  // Check encryption via pdf-lib without ignoring encryption first
+  const sha256 = computeSha256(buffer);
+  const warnings: string[] = [];
+
+  // Use pdfjs-dist as the primary parser — handles real-world PDF 1.7/2.0, XRef streams,
+  // incremental updates, browser/Word/Google Docs exports far more reliably than pdf-lib.
+  let loadingTask: ReturnType<typeof getDocument> | null = null;
+  let pdfDoc: Awaited<ReturnType<typeof getDocument>['promise']>;
   try {
-    const pdfLibDoc = await PDFDocument.load(buffer, { ignoreEncryption: false });
-    void pdfLibDoc.getPageCount();
+    loadingTask = getDocument({
+      data: new Uint8Array(buffer),
+      useSystemFonts: true,
+      disableFontFace: true,
+      verbosity: 0,
+    });
+    pdfDoc = await loadingTask.promise;
   } catch (err) {
+    if (loadingTask) {
+      await loadingTask.destroy().catch(() => undefined);
+    }
+    const name = err instanceof Error ? err.name : '';
     const msg = err instanceof Error ? err.message : String(err);
-    if (/encrypt|password/i.test(msg)) {
+    if (name === 'PasswordException' || /encrypt|password/i.test(msg)) {
       throw new Error('Encrypted or password-protected PDFs are not supported. Upload an unlocked copy.');
+    }
+    // Secondary check with pdf-lib only to surface clear password errors if applicable
+    try {
+      await PDFDocument.load(buffer, { ignoreEncryption: false });
+    } catch (libErr) {
+      const libMsg = libErr instanceof Error ? libErr.message : String(libErr);
+      if (/encrypt|password/i.test(libMsg)) {
+        throw new Error('Encrypted or password-protected PDFs are not supported. Upload an unlocked copy.');
+      }
     }
     throw new Error(`PDF integrity check failed: ${msg}`);
   }
 
-  const sha256 = computeSha256(buffer);
-  const warnings: string[] = [];
-
-  const loadingTask = getDocument({
-    data: new Uint8Array(buffer),
-    useSystemFonts: true,
-    disableFontFace: true,
-    verbosity: 0,
-  });
-
-  const pdfDoc = await loadingTask.promise;
   const pageCount = pdfDoc.numPages;
 
   if (pageCount === 0) {

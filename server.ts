@@ -5,7 +5,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { createServer as createViteServer } from 'vite';
-import { ensureStorageDirs, loadSettings, resolveSafeChildPath, sanitizeFilename, validateStartupConfig } from './server/config/settings';
+import { ensureStorageDirs, loadSettings, resolveSafeChildPath, resolveSafeUploadPath, sanitizeFilename, validateStartupConfig } from './server/config/settings';
 import { PolicyDatabase } from './server/database/db';
 import {
   buildClearSessionCookie,
@@ -116,10 +116,24 @@ async function bootstrap() {
     }
   }
 
-  // Kick off sample policy indexing asynchronously so the server binds port 3000 fast
-  void seedSamplesIfNeeded(false).catch((err) => {
-    db.log('error', 'startup', `Sample policy seeding failed: ${err instanceof Error ? err.message : String(err)}`);
-  });
+  // Migrate any pre-auth assessments (user_id IS NULL) to the earliest admin once
+  const migratedAssessments = db.migrateLegacyAssessmentsToFirstAdmin();
+  if (migratedAssessments > 0) {
+    db.log('info', 'startup', `Assigned ${migratedAssessments} legacy assessment(s) to primary workspace account.`);
+  }
+
+  // Kick off master template sample policy indexing asynchronously so the server binds port 3000 fast
+  void seedSamplesIfNeeded(false)
+    .then(() => {
+      // Ensure any already-registered account gets its own 10 isolated sample policies immediately
+      const existingUsers = db.listUsers();
+      for (const u of existingUsers) {
+        indexer.ensureUserDefaultSamples(u.id, false);
+      }
+    })
+    .catch((err) => {
+      db.log('error', 'startup', `Sample policy seeding failed: ${err instanceof Error ? err.message : String(err)}`);
+    });
 
   // Prune expired sessions on startup
   db.deleteExpiredSessions();
@@ -234,6 +248,7 @@ async function bootstrap() {
   app.get('/api/auth/me', (req: AuthenticatedRequest, res: Response) => {
     const hasUsers = db.countUsers() > 0;
     if (resolveAuth(req) && req.authUser) {
+      indexer.ensureUserDefaultSamples(req.authUser.id, false);
       res.json({ user: toPublicUser(req.authUser), hasUsers });
       return;
     }
@@ -309,6 +324,15 @@ async function bootstrap() {
       hasPhone: Boolean(user.phone),
     });
 
+    // Provision this new user's independent 10 pre-loaded sample policies immediately
+    try {
+      indexer.ensureUserDefaultSamples(user.id, false);
+    } catch (err) {
+      db.log('warn', 'startup', `Could not clone default samples for new user ${user.id}`, {
+        error: err instanceof Error ? err.message : String(err),
+      });
+    }
+
     const rememberMe = req.body?.rememberMe !== false;
     const token = issueSession(req, res, user, rememberMe);
     res.status(201).json({ user: toPublicUser(user), token });
@@ -344,6 +368,7 @@ async function bootstrap() {
 
     loginLimiter.reset(key);
     db.updateUserLastLogin(user.id);
+    indexer.ensureUserDefaultSamples(user.id, false);
     const refreshed = db.getUserById(user.id) ?? user;
     const rememberMe = req.body?.rememberMe !== false;
     const token = issueSession(req, res, refreshed, rememberMe);
@@ -450,10 +475,11 @@ async function bootstrap() {
   // Overview & config metadata (NO secrets ever returned)
   app.get('/api/overview', requireAuth, (req: AuthenticatedRequest, res: Response) => {
     const scope = userScope(req);
+    indexer.ensureUserDefaultSamples(scope.userId, false);
     const docs = db.listDocuments(scope);
     const assessments = db.listAssessments(undefined, scope);
     const latestEval = db.getLatestEvaluationRun();
-    const consistency = db.checkConsistency();
+    const consistency = db.checkConsistency(scope);
     res.json({
       policyCount: docs.length,
       samplePolicyCount: docs.filter((d) => d.origin === 'sample').length,
@@ -493,16 +519,16 @@ async function bootstrap() {
   });
 
   function canAccessDocument(doc: { origin: string; userId?: string | null }, scope: UserScope): boolean {
-    if (scope.isAdmin || doc.origin === 'sample') return true;
-    return doc.userId === scope.userId;
+    return Boolean(doc.userId && doc.userId === scope.userId);
   }
 
   // Policies
   app.get('/api/policies', requireAuth, (req: AuthenticatedRequest, res: Response) => {
     const scope = userScope(req);
+    indexer.ensureUserDefaultSamples(scope.userId, false);
     res.json({
       documents: db.listDocuments(scope),
-      consistency: db.checkConsistency(),
+      consistency: db.checkConsistency(scope),
       isSeeding,
     });
   });
@@ -516,10 +542,12 @@ async function bootstrap() {
       return;
     }
 
-    const allowedBase = doc.origin === 'sample' ? settings.samplesDir : settings.uploadsDir;
     let safePath: string;
     try {
-      safePath = resolveSafeChildPath(allowedBase, path.basename(doc.filePath));
+      safePath =
+        doc.origin === 'sample'
+          ? resolveSafeChildPath(settings.samplesDir, path.basename(doc.filePath))
+          : resolveSafeUploadPath(settings.uploadsDir, doc.filePath);
     } catch {
       res.status(400).json({ error: 'Invalid policy file path.' });
       return;
@@ -600,17 +628,19 @@ async function bootstrap() {
     res.status(hasSuccess ? 200 : outcomes.every((o) => o.status === 'skipped_duplicate') ? 200 : 400).json({
       outcomes,
       documents: db.listDocuments(scope),
-      consistency: db.checkConsistency(),
+      consistency: db.checkConsistency(scope),
     });
   });
 
   app.post('/api/policies/seed-samples', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
     try {
-      const status = await seedSamplesIfNeeded(true);
+      const scope = userScope(req);
+      const status = await seedSamplesIfNeeded(false);
+      const cloneResult = indexer.ensureUserDefaultSamples(scope.userId, true);
       res.json({
-        status,
-        documents: db.listDocuments(userScope(req)),
-        consistency: db.checkConsistency(),
+        status: { ...status, clonedForUser: cloneResult.clonedCount },
+        documents: db.listDocuments(scope),
+        consistency: db.checkConsistency(scope),
       });
     } catch (err) {
       res.status(500).json({ error: sanitizeErrorMessage(err instanceof Error ? err.message : String(err)) });
@@ -625,10 +655,6 @@ async function bootstrap() {
       res.status(404).json({ error: 'Policy not found.' });
       return;
     }
-    if (doc.origin === 'sample' && !scope.isAdmin) {
-      res.status(403).json({ error: 'Only workspace admins can re-index shared sample policies.' });
-      return;
-    }
     const outcome = await indexer.reindexDocument(id);
     if (outcome.status === 'failed') {
       res.status(400).json({ error: outcome.message, outcome });
@@ -637,7 +663,7 @@ async function bootstrap() {
     res.json({
       outcome,
       documents: db.listDocuments(scope),
-      consistency: db.checkConsistency(),
+      consistency: db.checkConsistency(scope),
     });
   });
 
@@ -647,10 +673,6 @@ async function bootstrap() {
     const doc = db.getDocumentById(id);
     if (!doc || !canAccessDocument(doc, scope)) {
       res.status(404).json({ error: 'Policy not found.' });
-      return;
-    }
-    if (doc.origin === 'sample' && !scope.isAdmin) {
-      res.status(403).json({ error: 'Only workspace admins can remove shared sample policies.' });
       return;
     }
     const result = indexer.deleteDocument(id);
@@ -663,7 +685,7 @@ async function bootstrap() {
       filename: result.filename,
       outdatedCount: result.outdatedCount,
       documents: db.listDocuments(scope),
-      consistency: db.checkConsistency(),
+      consistency: db.checkConsistency(scope),
     });
   });
 
@@ -838,7 +860,15 @@ async function bootstrap() {
   });
 
   // Multer & Express error handler
-  app.use((err: Error, _req: Request, res: Response, _next: NextFunction) => {
+  app.use((err: Error & { code?: string }, _req: Request, res: Response, _next: NextFunction) => {
+    if (err.code === 'LIMIT_FILE_SIZE') {
+      res.status(413).json({ error: 'File exceeds the maximum allowed size of 15 MB.' });
+      return;
+    }
+    if (err.code === 'LIMIT_FILE_COUNT') {
+      res.status(400).json({ error: 'Please upload up to 12 PDF files at a time.' });
+      return;
+    }
     const message = sanitizeErrorMessage(err.message || 'Internal server error');
     res.status(400).json({ error: message });
   });

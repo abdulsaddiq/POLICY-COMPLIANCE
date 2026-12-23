@@ -66,12 +66,28 @@ export function friendlyUploadError(raw: unknown): string {
     return 'This PDF is password-protected. Please upload an unlocked copy.';
   }
 
-  if (/exceeds|maximum allowed size|too large|file too large/.test(text)) {
-    return 'This file is too large (max 10 MB). Please choose a smaller PDF.';
+  if (/exceeds|maximum allowed size|too large|file too large|limit_file_size/.test(text)) {
+    return 'This file is too large (max 15 MB). Please choose a smaller PDF.';
+  }
+
+  if (/up to 12 pdf|limit_file_count/.test(text)) {
+    return 'Please upload up to 12 PDF files at a time.';
   }
 
   if (/ocr|scanned|image-only|no extractable text|zero indexable text/.test(text)) {
     return "This PDF looks like scanned images without selectable text. Please upload a text-based PDF.";
+  }
+
+  if (/security check|csrf|403/.test(text)) {
+    return 'Please refresh this page once and try uploading your PDF again.';
+  }
+
+  if (/embedding|gemini|timed out|timeout|rate limit|429|503|temporarily|busy|api key/.test(text)) {
+    return 'Our reading service is temporarily busy. Please try uploading again in a moment.';
+  }
+
+  if (/failed to fetch|networkerror|network request|load failed|connection/.test(text)) {
+    return 'Connection was interrupted while uploading. Please check your internet and try again.';
   }
 
   if (/sign in|401/.test(text)) {

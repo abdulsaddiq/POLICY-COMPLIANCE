@@ -67,7 +67,7 @@ export function loadSettings(): AppSettings {
     geminiModel: process.env.GEMINI_MODEL || 'gemini-helium',
     geminiEmbeddingModel: process.env.GEMINI_EMBEDDING_MODEL || 'gemini-embedding-2',
     geminiThinkingLevel,
-    geminiTimeoutMs: parseIntEnv('GEMINI_TIMEOUT_MS', 45000, 5000, 120000),
+    geminiTimeoutMs: parseIntEnv('GEMINI_TIMEOUT_MS', 90000, 5000, 180000),
     geminiMaxRetries: parseIntEnv('GEMINI_MAX_RETRIES', 2, 0, 5),
     googleCloudProject: process.env.GOOGLE_CLOUD_PROJECT || '',
     googleCloudLocation: process.env.GOOGLE_CLOUD_LOCATION || 'us-central1',
@@ -95,6 +95,34 @@ export function resolveSafeChildPath(baseDir: string, fileName: string): string 
   const resolved = path.resolve(sanitizedBase, path.basename(fileName));
   if (!resolved.startsWith(sanitizedBase + path.sep)) {
     throw new Error('Resolved path escapes storage directory.');
+  }
+  return resolved;
+}
+
+export function sanitizeUserFolder(userId: string): string {
+  const cleaned = String(userId || '').replace(/[^a-zA-Z0-9_-]/g, '');
+  if (!cleaned) {
+    throw new Error('Invalid user identifier for storage path.');
+  }
+  return cleaned;
+}
+
+export function resolveUserUploadDir(uploadsDir: string, userId: string): string {
+  const base = path.resolve(uploadsDir);
+  const folder = sanitizeUserFolder(userId);
+  const dir = path.resolve(base, folder);
+  if (!dir.startsWith(base + path.sep)) {
+    throw new Error('Resolved user upload directory escapes storage root.');
+  }
+  fs.mkdirSync(dir, { recursive: true });
+  return dir;
+}
+
+export function resolveSafeUploadPath(uploadsDir: string, storedFilePath: string): string {
+  const base = path.resolve(uploadsDir);
+  const resolved = path.resolve(storedFilePath);
+  if (!resolved.startsWith(base + path.sep)) {
+    throw new Error('Resolved upload path escapes storage directory.');
   }
   return resolved;
 }

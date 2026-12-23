@@ -143,12 +143,89 @@ test('SQLite persists users, sessions, phone suffix lookup, and multi-user isola
     db.saveAssessment({ ...base, id: 'a_u1', userId: u1.id });
     db.saveAssessment({ ...base, id: 'a_u2', userId: u2.id });
 
+    // One-time migration attaches legacy unowned rows to earliest admin
+    assert.equal(db.migrateLegacyAssessmentsToFirstAdmin(), 1);
+
     const adminList = db.listAssessments(undefined, { userId: u1.id, isAdmin: true }).map((a) => a.id);
     assert.deepEqual(new Set(adminList), new Set(['a_legacy', 'a_u1']));
 
     const memberList = db.listAssessments(undefined, { userId: u2.id, isAdmin: false }).map((a) => a.id);
     assert.deepEqual(memberList, ['a_u2']);
     assert.equal(db.getAssessmentById('a_u1', { userId: u2.id, isAdmin: false }), null);
+    assert.equal(db.getAssessmentById('a_u2', { userId: u1.id, isAdmin: true }), null);
+
+    // Master template sample policy + chunk cloning into independent user workspaces
+    const now = new Date().toISOString();
+    const tplDoc = {
+      id: 'tpl_1',
+      filename: 'sample_travel_policy.pdf',
+      originalName: 'sample_travel_policy.pdf',
+      title: 'SAMPLE Travel Policy',
+      origin: 'sample' as const,
+      sha256: 'sha_sample_travel_001',
+      sizeBytes: 2048,
+      pageCount: 1,
+      extractedPageCount: 1,
+      emptyPages: [],
+      chunkCount: 1,
+      status: 'indexed' as const,
+      warnings: [],
+      filePath: path.join(tmpDir, 'sample_travel_policy.pdf'),
+      effectiveDate: '2026-01-01',
+      category: 'Travel',
+      createdAt: now,
+      updatedAt: now,
+      userId: null,
+    };
+    db.upsertDocument(tplDoc);
+    db.replaceDocumentChunks(tplDoc.id, [
+      {
+        id: 'tpl_1_p1_c0',
+        documentId: tplDoc.id,
+        documentName: tplDoc.filename,
+        documentTitle: tplDoc.title,
+        origin: 'sample',
+        pageNumber: 1,
+        sectionClause: 'Section 1.1',
+        heading: 'Lodging',
+        text: 'Hotel cap is $220 per night.',
+        contentHash: 'hash_001',
+        charCount: 28,
+        tokenEstimate: 7,
+        embeddingModel: 'gemini-embedding-2',
+        embedding: [0.1, 0.2, 0.3],
+        createdAt: now,
+      },
+    ]);
+
+    const c1 = db.cloneSampleDocumentsForUser(u1.id, ['sample_travel_policy.pdf']);
+    const c2 = db.cloneSampleDocumentsForUser(u2.id, ['sample_travel_policy.pdf']);
+    assert.equal(c1.clonedCount, 1);
+    assert.equal(c2.clonedCount, 1);
+
+    const u1Docs = db.listDocuments({ userId: u1.id, isAdmin: true });
+    const u2Docs = db.listDocuments({ userId: u2.id, isAdmin: false });
+    assert.equal(u1Docs.length, 1);
+    assert.equal(u2Docs.length, 1);
+    assert.notEqual(u1Docs[0].id, u2Docs[0].id);
+
+    // Identical SHA-256 uploads stay strictly per-user
+    db.upsertDocument({
+      ...tplDoc,
+      id: 'u1_private',
+      origin: 'uploaded',
+      filename: 'private.pdf',
+      sha256: 'sha_same_upload',
+      userId: u1.id,
+    });
+    assert.equal(db.getDocumentBySha256('sha_same_upload', u1.id)?.id, 'u1_private');
+    assert.equal(db.getDocumentBySha256('sha_same_upload', u2.id), null);
+
+    // Deleting u1's sample copy leaves u2's copy and chunks completely intact
+    db.deleteDocument(u1Docs[0].id);
+    assert.equal(db.listDocuments({ userId: u1.id, isAdmin: true }).length, 1); // only private.pdf
+    assert.equal(db.listDocuments({ userId: u2.id, isAdmin: false }).length, 1); // sample still intact
+    assert.equal(db.getAllChunks(true, { userId: u2.id, isAdmin: false }).length, 1);
   } finally {
     db.close();
     fs.rmSync(tmpDir, { recursive: true, force: true });

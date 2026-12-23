@@ -1,4 +1,5 @@
 import { DatabaseSync } from 'node:sqlite';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import type {
@@ -173,17 +174,183 @@ export class PolicyDatabase {
     // Safe additive migrations preserving every existing policy & assessment row
     this.ensureColumn('documents', 'user_id', 'TEXT');
     this.ensureColumn('assessments', 'user_id', 'TEXT');
+    this.ensureColumn('users', 'samples_seeded_at', 'TEXT');
     this.db.exec(`CREATE INDEX IF NOT EXISTS idx_documents_user_id ON documents(user_id);`);
     this.db.exec(`CREATE INDEX IF NOT EXISTS idx_assessments_user_id ON assessments(user_id);`);
   }
 
-  private ensureColumn(table: 'documents' | 'assessments', column: string, definition: string): void {
-    const allowedTables: Record<string, true> = { documents: true, assessments: true };
+  private ensureColumn(table: 'documents' | 'assessments' | 'users', column: string, definition: string): void {
+    const allowedTables: Record<string, true> = { documents: true, assessments: true, users: true };
     if (!allowedTables[table]) return;
     const cols = this.db.prepare(`PRAGMA table_info(${table})`).all() as Array<{ name: string }>;
     if (!cols.some((c) => c.name === column)) {
       this.db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`);
     }
+  }
+
+  hasUserSamplesBeenSeeded(userId: string): boolean {
+    const row = this.db
+      .prepare(`SELECT samples_seeded_at FROM users WHERE id = ? LIMIT 1`)
+      .get(userId) as { samples_seeded_at: string | null } | undefined;
+    return Boolean(row?.samples_seeded_at);
+  }
+
+  markUserSamplesSeeded(userId: string): void {
+    this.db
+      .prepare(`UPDATE users SET samples_seeded_at = ? WHERE id = ?`)
+      .run(new Date().toISOString(), userId);
+  }
+
+  /**
+   * Assigns legacy unowned assessments (user_id IS NULL) to the earliest admin account
+   * once so strict per-user WHERE user_id = ? queries preserve pre-auth history.
+   */
+  migrateLegacyAssessmentsToFirstAdmin(): number {
+    const admin = this.db
+      .prepare(`SELECT id FROM users WHERE role = 'admin' ORDER BY created_at ASC LIMIT 1`)
+      .get() as { id: string } | undefined;
+    if (!admin) return 0;
+    const res = this.db
+      .prepare(`UPDATE assessments SET user_id = ? WHERE user_id IS NULL`)
+      .run(admin.id);
+    return Number(res.changes || 0);
+  }
+
+  /**
+   * Clones master template sample policies (origin='sample' AND user_id IS NULL)
+   * and their pre-computed chunks/embeddings into an individual user's private library.
+   * Zero Gemini API calls — runs in milliseconds and guarantees complete user isolation.
+   */
+  cloneSampleDocumentsForUser(
+    userId: string,
+    filenames: string[],
+    options?: { markSeeded?: boolean; forceMissing?: boolean }
+  ): { clonedCount: number; totalTemplatesFound: number } {
+    if (!userId || filenames.length === 0) {
+      return { clonedCount: 0, totalTemplatesFound: 0 };
+    }
+
+    const markSeeded = options?.markSeeded !== false;
+    const forceMissing = Boolean(options?.forceMissing);
+
+    if (!forceMissing && this.hasUserSamplesBeenSeeded(userId)) {
+      return { clonedCount: 0, totalTemplatesFound: filenames.length };
+    }
+
+    const placeholders = filenames.map(() => '?').join(', ');
+    const templates = this.db
+      .prepare(
+        `SELECT * FROM documents WHERE origin = 'sample' AND user_id IS NULL AND filename IN (${placeholders})`
+      )
+      .all(...filenames) as Array<Record<string, unknown>>;
+
+    if (templates.length === 0) {
+      return { clonedCount: 0, totalTemplatesFound: 0 };
+    }
+
+    const insertDoc = this.db.prepare(`
+      INSERT OR IGNORE INTO documents (
+        id, filename, original_name, title, origin, sha256, size_bytes,
+        page_count, extracted_page_count, empty_pages_json, chunk_count,
+        status, warnings_json, file_path, effective_date, category,
+        created_at, updated_at, user_id
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `);
+
+    const insertChunk = this.db.prepare(`
+      INSERT OR IGNORE INTO chunks (
+        id, document_id, document_name, document_title, origin, page_number,
+        section_clause, heading, text, content_hash, char_count, token_estimate,
+        embedding_model, embedding_json, created_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `);
+
+    const selectChunks = this.db.prepare(`SELECT * FROM chunks WHERE document_id = ?`);
+    const existingByHash = this.db.prepare(
+      `SELECT id FROM documents WHERE user_id = ? AND sha256 = ? LIMIT 1`
+    );
+
+    const now = new Date().toISOString();
+    let clonedCount = 0;
+
+    this.db.exec('BEGIN');
+    try {
+      for (const tpl of templates) {
+        const templateId = String(tpl.id);
+        const sha256 = String(tpl.sha256);
+        const filename = String(tpl.filename);
+        const already = existingByHash.get(userId, sha256) as { id: string } | undefined;
+        if (already) continue;
+
+        const templateChunks = selectChunks.all(templateId) as Array<Record<string, unknown>>;
+        if (templateChunks.length === 0) continue;
+
+        const userDocId = `doc_${crypto
+          .createHash('sha256')
+          .update(`${userId}:sample:${filename}`)
+          .digest('hex')
+          .slice(0, 12)}`;
+
+        insertDoc.run(
+          userDocId,
+          filename,
+          String(tpl.original_name),
+          String(tpl.title),
+          'sample',
+          sha256,
+          Number(tpl.size_bytes),
+          Number(tpl.page_count),
+          Number(tpl.extracted_page_count),
+          String(tpl.empty_pages_json),
+          templateChunks.length,
+          String(tpl.status),
+          String(tpl.warnings_json),
+          String(tpl.file_path),
+          tpl.effective_date ? String(tpl.effective_date) : null,
+          String(tpl.category),
+          now,
+          now,
+          userId
+        );
+
+        for (let i = 0; i < templateChunks.length; i++) {
+          const ch = templateChunks[i];
+          const userChunkId = `${userDocId}_p${Number(ch.page_number)}_c${i}`;
+          insertChunk.run(
+            userChunkId,
+            userDocId,
+            String(ch.document_name),
+            String(ch.document_title),
+            'sample',
+            Number(ch.page_number),
+            String(ch.section_clause),
+            String(ch.heading),
+            String(ch.text),
+            String(ch.content_hash),
+            Number(ch.char_count),
+            Number(ch.token_estimate),
+            String(ch.embedding_model),
+            ch.embedding_json ? String(ch.embedding_json) : null,
+            now
+          );
+        }
+
+        clonedCount++;
+      }
+
+      if (markSeeded && templates.length >= filenames.length) {
+        this.db
+          .prepare(`UPDATE users SET samples_seeded_at = ? WHERE id = ?`)
+          .run(now, userId);
+      }
+
+      this.db.exec('COMMIT');
+    } catch (err) {
+      this.db.exec('ROLLBACK');
+      throw err;
+    }
+
+    return { clonedCount, totalTemplatesFound: templates.length };
   }
 
   close(): void {
@@ -409,6 +576,13 @@ export class PolicyDatabase {
       .run(new Date().toISOString());
   }
 
+  listUsers(): AuthUserRecord[] {
+    const rows = this.db
+      .prepare(`SELECT * FROM users ORDER BY created_at ASC`)
+      .all() as Array<Record<string, unknown>>;
+    return rows.map(rowToUser);
+  }
+
   // Documents
   upsertDocument(doc: PolicyDocument): void {
     const stmt = this.db.prepare(`
@@ -443,13 +617,17 @@ export class PolicyDatabase {
   }
 
   listDocuments(scope?: UserScope): PolicyDocument[] {
-    if (!scope || scope.isAdmin) {
-      const stmt = this.db.prepare(`SELECT * FROM documents ORDER BY origin ASC, created_at DESC`);
+    if (!scope) {
+      // Unscoped calls are strictly for internal master template management (user_id IS NULL)
+      const stmt = this.db.prepare(
+        `SELECT * FROM documents WHERE user_id IS NULL ORDER BY origin ASC, created_at DESC`
+      );
       const rows = stmt.all() as Array<Record<string, unknown>>;
       return rows.map(rowToDocument);
     }
+    // Every user sees strictly their own independent library (their 10 samples + their uploads)
     const stmt = this.db.prepare(
-      `SELECT * FROM documents WHERE origin = 'sample' OR user_id = ? ORDER BY origin ASC, created_at DESC`
+      `SELECT * FROM documents WHERE user_id = ? ORDER BY origin DESC, created_at DESC`
     );
     const rows = stmt.all(scope.userId) as Array<Record<string, unknown>>;
     return rows.map(rowToDocument);
@@ -461,8 +639,13 @@ export class PolicyDatabase {
     return row ? rowToDocument(row) : null;
   }
 
-  getDocumentBySha256(sha256: string): PolicyDocument | null {
-    const stmt = this.db.prepare(`SELECT * FROM documents WHERE sha256 = ? LIMIT 1`);
+  getDocumentBySha256(sha256: string, userId?: string | null): PolicyDocument | null {
+    if (userId) {
+      const stmt = this.db.prepare(`SELECT * FROM documents WHERE sha256 = ? AND user_id = ? LIMIT 1`);
+      const row = stmt.get(sha256, userId) as Record<string, unknown> | undefined;
+      return row ? rowToDocument(row) : null;
+    }
+    const stmt = this.db.prepare(`SELECT * FROM documents WHERE sha256 = ? AND user_id IS NULL LIMIT 1`);
     const row = stmt.get(sha256) as Record<string, unknown> | undefined;
     return row ? rowToDocument(row) : null;
   }
@@ -508,11 +691,20 @@ export class PolicyDatabase {
     }
   }
 
-  getAllChunks(includeEmbeddings = true): PolicyChunk[] {
+  getAllChunks(includeEmbeddings = true, scope?: UserScope): PolicyChunk[] {
     const cols = includeEmbeddings
-      ? `*`
-      : `id, document_id, document_name, document_title, origin, page_number, section_clause, heading, text, content_hash, char_count, token_estimate, embedding_model, NULL as embedding_json, created_at`;
-    const stmt = this.db.prepare(`SELECT ${cols} FROM chunks ORDER BY document_name ASC, page_number ASC, id ASC`);
+      ? `c.*`
+      : `c.id, c.document_id, c.document_name, c.document_title, c.origin, c.page_number, c.section_clause, c.heading, c.text, c.content_hash, c.char_count, c.token_estimate, c.embedding_model, NULL as embedding_json, c.created_at`;
+    if (scope) {
+      const stmt = this.db.prepare(
+        `SELECT ${cols} FROM chunks c INNER JOIN documents d ON d.id = c.document_id WHERE d.user_id = ? ORDER BY c.document_name ASC, c.page_number ASC, c.id ASC`
+      );
+      const rows = stmt.all(scope.userId) as Array<Record<string, unknown>>;
+      return rows.map((row) => rowToChunk(row, includeEmbeddings));
+    }
+    const stmt = this.db.prepare(
+      `SELECT ${cols} FROM chunks c INNER JOIN documents d ON d.id = c.document_id WHERE d.user_id IS NULL ORDER BY c.document_name ASC, c.page_number ASC, c.id ASC`
+    );
     const rows = stmt.all() as Array<Record<string, unknown>>;
     return rows.map((row) => rowToChunk(row, includeEmbeddings));
   }
@@ -523,13 +715,21 @@ export class PolicyDatabase {
     return rows.map((row) => rowToChunk(row, false));
   }
 
-  countChunks(): number {
+  countChunks(scope?: UserScope): number {
+    if (scope) {
+      const row = this.db
+        .prepare(
+          `SELECT COUNT(*) as cnt FROM chunks c INNER JOIN documents d ON d.id = c.document_id WHERE d.user_id = ?`
+        )
+        .get(scope.userId) as { cnt: number };
+      return row.cnt;
+    }
     const row = this.db.prepare(`SELECT COUNT(*) as cnt FROM chunks`).get() as { cnt: number };
     return row.cnt;
   }
 
-  // Consistency check between documents table and chunks table
-  checkConsistency(): {
+  // Consistency check scoped per user (or master templates if unscoped)
+  checkConsistency(scope?: UserScope): {
     ok: boolean;
     documentCount: number;
     chunkCount: number;
@@ -537,15 +737,21 @@ export class PolicyDatabase {
     orphanChunkCount: number;
     missingEmbeddingCount: number;
   } {
-    const docs = this.listDocuments();
+    const docs = this.listDocuments(scope);
     const missingFiles = docs.filter((d) => !fs.existsSync(d.filePath)).map((d) => d.filename);
     const orphanRow = this.db
       .prepare(`SELECT COUNT(*) as cnt FROM chunks WHERE document_id NOT IN (SELECT id FROM documents)`)
       .get() as { cnt: number };
-    const missingEmbedRow = this.db
-      .prepare(`SELECT COUNT(*) as cnt FROM chunks WHERE embedding_json IS NULL`)
-      .get() as { cnt: number };
-    const chunkCount = this.countChunks();
+    const missingEmbedRow = scope
+      ? (this.db
+          .prepare(
+            `SELECT COUNT(*) as cnt FROM chunks c INNER JOIN documents d ON d.id = c.document_id WHERE d.user_id = ? AND c.embedding_json IS NULL`
+          )
+          .get(scope.userId) as { cnt: number })
+      : (this.db
+          .prepare(`SELECT COUNT(*) as cnt FROM chunks WHERE embedding_json IS NULL`)
+          .get() as { cnt: number });
+    const chunkCount = this.countChunks(scope);
     return {
       ok: missingFiles.length === 0 && orphanRow.cnt === 0 && missingEmbedRow.cnt === 0,
       documentCount: docs.length,
@@ -604,13 +810,8 @@ export class PolicyDatabase {
     const params: Array<string | number> = [];
 
     if (scope) {
-      if (scope.isAdmin) {
-        clauses.push('(user_id = ? OR user_id IS NULL)');
-        params.push(scope.userId);
-      } else {
-        clauses.push('user_id = ?');
-        params.push(scope.userId);
-      }
+      clauses.push('user_id = ?');
+      params.push(scope.userId);
     }
 
     if (filters?.verdict && ['Compliant', 'Non-Compliant', 'Requires Approval'].includes(filters.verdict)) {
@@ -639,16 +840,20 @@ export class PolicyDatabase {
     const row = stmt.get(id) as Record<string, unknown> | undefined;
     if (!row) return null;
     const record = rowToAssessment(row);
-    if (scope && !scope.isAdmin && record.userId !== scope.userId) {
+    if (scope && record.userId !== scope.userId) {
       return null;
     }
     return record;
   }
 
-  markAssessmentsOutdatedForDocument(documentId: string, reason: string): number {
-    const rows = this.db
-      .prepare(`SELECT id, referenced_document_ids_json FROM assessments WHERE outdated = 0`)
-      .all() as Array<{ id: string; referenced_document_ids_json: string }>;
+  markAssessmentsOutdatedForDocument(documentId: string, reason: string, userId?: string | null): number {
+    const rows = userId
+      ? (this.db
+          .prepare(`SELECT id, referenced_document_ids_json FROM assessments WHERE outdated = 0 AND user_id = ?`)
+          .all(userId) as Array<{ id: string; referenced_document_ids_json: string }>)
+      : (this.db
+          .prepare(`SELECT id, referenced_document_ids_json FROM assessments WHERE outdated = 0`)
+          .all() as Array<{ id: string; referenced_document_ids_json: string }>);
     const updateStmt = this.db.prepare(`UPDATE assessments SET outdated = 1, outdated_reason = ? WHERE id = ?`);
     let count = 0;
     for (const row of rows) {

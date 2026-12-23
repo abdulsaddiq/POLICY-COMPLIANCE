@@ -229,12 +229,15 @@ export function PolicyLibraryPage({
         setUploadState({ phase: 'error', message: msg });
         onToast('info', msg);
       } else {
-        const msg = failed ? friendlyUploadError(failed.error || failed.message) : 'Unable to add policy';
+        const rawErr = failed ? (failed.error || failed.message) : 'Unable to add policy';
+        console.warn('[PolicyGuard] Upload rejected:', rawErr);
+        const msg = failed ? friendlyUploadError(rawErr) : 'Unable to add policy';
         setUploadState({ phase: 'error', message: msg });
         onToast('error', msg);
       }
     } catch (err) {
       window.clearTimeout(readingTimer);
+      console.warn('[PolicyGuard] Upload request error:', err instanceof Error ? err.message : String(err));
       const msg = friendlyUploadError(err);
       setUploadState({ phase: 'error', message: msg });
       onToast('error', msg);

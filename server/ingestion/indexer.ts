@@ -2,12 +2,13 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import type { AppSettings } from '../config/settings';
-import { resolveSafeChildPath, sanitizeFilename } from '../config/settings';
+import { resolveSafeChildPath, resolveSafeUploadPath, resolveUserUploadDir, sanitizeFilename } from '../config/settings';
 import type { PolicyDatabase } from '../database/db';
 import type { DocumentOrigin, PolicyDocument } from '../types';
 import { extractPdfFromBuffer, extractPdfFromFile } from './pdfLoader';
 import { chunkPolicyPages } from './chunker';
 import type { GeminiEmbedder } from './embedder';
+import { DEFAULT_USER_SAMPLE_FILENAMES } from './samplePolicies';
 
 export interface IngestOutcome {
   status: 'indexed' | 'partial' | 'skipped_duplicate' | 'skipped_unchanged' | 'failed';
@@ -67,16 +68,23 @@ export class PolicyIndexer {
     userId?: string | null;
   }): Promise<IngestOutcome> {
     const safeName = sanitizeFilename(params.originalName);
-    const targetDir = params.origin === 'sample' ? this.settings.samplesDir : this.settings.uploadsDir;
+    const ownerKey = params.userId ?? null;
+    const targetDir =
+      params.origin === 'sample'
+        ? this.settings.samplesDir
+        : ownerKey
+          ? resolveUserUploadDir(this.settings.uploadsDir, ownerKey)
+          : this.settings.uploadsDir;
 
     try {
       const extracted = await extractPdfFromBuffer(params.buffer, safeName, this.settings.maxUploadBytes);
 
-      // Check duplicate SHA-256 hash
-      const existingByHash = this.db.getDocumentBySha256(extracted.sha256);
+      // Check duplicate SHA-256 hash strictly within this user's own library (or master templates if null)
+      const existingByHash = this.db.getDocumentBySha256(extracted.sha256, ownerKey);
       if (existingByHash && !params.forceReindex) {
         this.db.log('info', 'indexer', `Skipped duplicate PDF ${safeName}`, {
           existingDocumentId: existingByHash.id,
+          userId: ownerKey,
           sha256: extracted.sha256.slice(0, 12),
         });
         return {
@@ -88,15 +96,27 @@ export class PolicyIndexer {
         };
       }
 
-      const documentId = existingByHash?.id ?? `doc_${crypto.createHash('sha256').update(`${params.origin}:${safeName}`).digest('hex').slice(0, 10)}`;
+      const documentId =
+        existingByHash?.id ??
+        `doc_${crypto
+          .createHash('sha256')
+          .update(`${ownerKey ?? 'template'}:${params.origin}:${safeName}`)
+          .digest('hex')
+          .slice(0, 12)}`;
       const finalFilename = existingByHash
         ? existingByHash.filename
         : params.origin === 'sample'
           ? safeName
           : this.ensureUniqueFilename(targetDir, safeName, documentId);
-      const filePath = resolveSafeChildPath(targetDir, finalFilename);
+      const filePath =
+        existingByHash && params.origin === 'sample'
+          ? existingByHash.filePath
+          : resolveSafeChildPath(targetDir, finalFilename);
 
-      fs.writeFileSync(filePath, params.buffer);
+      // Never overwrite shared master sample PDFs when a user re-indexes their own copy
+      if (!(params.origin === 'sample' && ownerKey !== null && fs.existsSync(filePath))) {
+        fs.writeFileSync(filePath, params.buffer);
+      }
 
       const title = deriveDisplayTitle(finalFilename, extracted.title);
       const category = params.categoryOverride || inferCategory(finalFilename, title);
@@ -158,7 +178,8 @@ export class PolicyIndexer {
       if (existingByHash && params.forceReindex) {
         const outdatedCount = this.db.markAssessmentsOutdatedForDocument(
           doc.id,
-          `Referenced policy "${doc.filename}" was re-indexed on ${now.slice(0, 10)}.`
+          `Referenced policy "${doc.filename}" was re-indexed on ${now.slice(0, 10)}.`,
+          doc.userId
         );
         this.db.log('info', 'indexer', `Re-indexed ${doc.filename}`, {
           chunks: chunks.length,
@@ -236,7 +257,7 @@ export class PolicyIndexer {
     }
     const buffer = fs.readFileSync(filePath);
     const extracted = await extractPdfFromBuffer(buffer, filename, this.settings.maxUploadBytes);
-    const existing = this.db.getDocumentBySha256(extracted.sha256);
+    const existing = this.db.getDocumentBySha256(extracted.sha256, null);
     if (existing) {
       const chunks = this.db.getChunksByDocumentId(existing.id);
       if (chunks.length > 0 && fs.existsSync(existing.filePath)) {
@@ -255,6 +276,14 @@ export class PolicyIndexer {
       origin,
       forceReindex: Boolean(existing),
       categoryOverride,
+      userId: null,
+    });
+  }
+
+  ensureUserDefaultSamples(userId: string, forceMissing = false): { clonedCount: number; totalTemplatesFound: number } {
+    return this.db.cloneSampleDocumentsForUser(userId, DEFAULT_USER_SAMPLE_FILENAMES, {
+      markSeeded: true,
+      forceMissing,
     });
   }
 
@@ -267,24 +296,28 @@ export class PolicyIndexer {
     const now = new Date().toISOString().slice(0, 10);
     const outdatedCount = this.db.markAssessmentsOutdatedForDocument(
       doc.id,
-      `Referenced policy "${doc.filename}" was deleted on ${now}. Historical snapshot preserved.`
+      `Referenced policy "${doc.filename}" was deleted on ${now}. Historical snapshot preserved.`,
+      doc.userId
     );
 
-    const allowedBase = doc.origin === 'sample' ? this.settings.samplesDir : this.settings.uploadsDir;
-    try {
-      const safePath = resolveSafeChildPath(allowedBase, path.basename(doc.filePath));
-      if (fs.existsSync(safePath)) {
-        fs.unlinkSync(safePath);
+    // Only remove uploaded PDFs from disk — never unlink shared read-only sample PDFs
+    if (doc.origin === 'uploaded') {
+      try {
+        const safePath = resolveSafeUploadPath(this.settings.uploadsDir, doc.filePath);
+        if (fs.existsSync(safePath)) {
+          fs.unlinkSync(safePath);
+        }
+      } catch (err) {
+        this.db.log('warn', 'indexer', `Could not unlink PDF file for ${doc.filename}`, {
+          error: err instanceof Error ? err.message : String(err),
+        });
       }
-    } catch (err) {
-      this.db.log('warn', 'indexer', `Could not unlink PDF file for ${doc.filename}`, {
-        error: err instanceof Error ? err.message : String(err),
-      });
     }
 
     this.db.deleteDocument(doc.id);
     this.db.log('info', 'indexer', `Deleted policy ${doc.filename}`, {
       outdatedAssessments: outdatedCount,
+      userId: doc.userId ?? null,
     });
 
     return { deleted: true, filename: doc.filename, outdatedCount };

@@ -61,17 +61,18 @@ export class ComplianceEngine {
     const subQueries = decomposeProposalIntoQueries(proposal);
     const validationMs = Date.now() - validationStart;
 
-    // 2. Ensure indexed policies exist (operational error if empty — never emit a fake verdict)
-    const docs = this.db.listDocuments();
-    if (docs.length === 0 || this.db.countChunks() === 0) {
+    // 2. Ensure indexed policies exist for this user (operational error if empty — never emit a fake verdict)
+    const scope = options?.userId ? { userId: options.userId, isAdmin: false } : undefined;
+    const docs = this.db.listDocuments(scope);
+    if (docs.length === 0 || this.db.countChunks(scope) === 0) {
       throw Object.assign(
         new Error('No indexed policies found in the knowledge base. Upload at least one policy PDF in Policy Library before running a check.'),
         { statusCode: 409 }
       );
     }
 
-    // 3. Retrieve & rerank evidence
-    const retrieval = await this.retriever.retrieveAndRerank(proposal, subQueries);
+    // 3. Retrieve & rerank evidence strictly from this user's own library
+    const retrieval = await this.retriever.retrieveAndRerank(proposal, subQueries, scope);
 
     // 4. Call Gemini with strict JSON schema + verify citations (retry once on validation failure)
     const llmStart = Date.now();
