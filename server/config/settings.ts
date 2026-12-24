@@ -54,11 +54,11 @@ export function loadSettings(): AppSettings {
   const rawProvider = (process.env.AI_PROVIDER || 'gemini_api').toLowerCase();
   const aiProvider: AIProvider = rawProvider === 'vertex_ai' ? 'vertex_ai' : 'gemini_api';
 
-  const rawThinking = (process.env.GEMINI_THINKING_LEVEL || 'low').toLowerCase();
+  const rawThinking = (process.env.GEMINI_THINKING_LEVEL || 'high').toLowerCase();
   const geminiThinkingLevel: AppSettings['geminiThinkingLevel'] =
     rawThinking === 'minimal' || rawThinking === 'low' || rawThinking === 'medium' || rawThinking === 'high'
       ? rawThinking
-      : 'low';
+      : 'high';
 
   return {
     port: parseIntEnv('PORT', 3000, 1, 65535),
