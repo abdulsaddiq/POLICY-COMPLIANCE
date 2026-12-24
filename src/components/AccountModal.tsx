@@ -119,7 +119,7 @@ export function AccountModal({
       aria-modal="true"
       aria-labelledby="account-modal-title"
       onClick={onClose}
-      className="fixed inset-0 z-[80] flex items-center justify-center bg-[#181B21]/60 backdrop-blur-xs p-4"
+      className="fixed inset-0 z-[80] flex items-center justify-center bg-[var(--pg-modal-scrim)] backdrop-blur-xs p-4"
     >
       <div
         onClick={(e) => e.stopPropagation()}
@@ -138,9 +138,9 @@ export function AccountModal({
           <div className="flex items-start justify-between gap-3">
             <div className="flex items-center gap-3.5 min-w-0">
               <div
-                className="flex h-12 w-12 items-center justify-center rounded-2xl text-[16px] font-semibold text-[#F0F1F4] shrink-0 border border-[rgba(226,231,240,0.34)]"
+                className="flex h-12 w-12 items-center justify-center rounded-2xl text-[16px] font-semibold text-[var(--pg-avatar-fg)] shrink-0 border border-[var(--pg-avatar-border)]"
                 style={{
-                  background: 'rgba(210, 215, 225, 0.18)',
+                  background: 'var(--pg-avatar-bg)',
                 }}
               >
                 {initials || 'PG'}

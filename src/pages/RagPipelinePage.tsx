@@ -528,7 +528,7 @@ export function RagPipelinePage({
                 </h2>
                 <VerdictIndicator verdict={trace.assessment.verdict} size="sm" />
               </div>
-              <pre className="overflow-x-auto rounded-md bg-[#101214] text-[#F1EFE9] border border-[#383D40] p-4 text-xs font-mono leading-relaxed">
+              <pre className="overflow-x-auto rounded-md bg-[var(--pg-code-bg)] text-[var(--pg-code-fg)] border border-[var(--pg-border)] p-4 text-xs font-mono leading-relaxed">
                 {JSON.stringify(trace.assessment, null, 2)}
               </pre>
             </section>

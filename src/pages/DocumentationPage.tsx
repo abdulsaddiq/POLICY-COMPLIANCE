@@ -111,11 +111,11 @@ export function DocumentationPage({
                 viewBox="0 0 900 210"
                 className="w-full min-w-[660px] h-auto"
                 role="img"
-                aria-label="PolicyGuard AI Obsidian and Champagne RAG data flow diagram"
+                aria-label="PolicyGuard AI RAG data flow diagram"
               >
                 <defs>
                   <marker id="pgArrow" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto">
-                    <path d="M0,0 L8,4 L0,8 Z" fill="#AFC7EE" />
+                    <path d="M0,0 L8,4 L0,8 Z" fill="var(--pg-primary)" />
                   </marker>
                 </defs>
                 {/* Ingestion Row */}
@@ -135,14 +135,14 @@ export function DocumentationPage({
                       rx="6"
                       fill={
                         n.dark
-                          ? 'var(--pg-sidebar)'
+                          ? 'var(--pg-code-bg)'
                           : n.accent
                             ? 'var(--pg-compliant-bg)'
                             : 'var(--pg-surface-elevated)'
                       }
                       stroke={
                         n.dark
-                          ? 'var(--pg-accent)'
+                          ? 'var(--pg-primary)'
                           : n.accent
                             ? 'var(--pg-compliant)'
                             : 'var(--pg-border)'
@@ -157,7 +157,7 @@ export function DocumentationPage({
                       fontWeight="600"
                       fill={
                         n.dark
-                          ? '#F1EFE9'
+                          ? 'var(--pg-code-fg)'
                           : n.accent
                             ? 'var(--pg-compliant)'
                             : 'var(--pg-text-primary)'
@@ -170,7 +170,7 @@ export function DocumentationPage({
                       y="62"
                       textAnchor="middle"
                       fontSize="10"
-                      fill={n.dark ? '#B2B4B1' : 'var(--pg-text-secondary)'}
+                      fill={n.dark ? 'var(--pg-code-muted)' : 'var(--pg-text-secondary)'}
                     >
                       {n.sub}
                     </text>
@@ -261,7 +261,7 @@ export function DocumentationPage({
                       fontWeight="600"
                       fill={
                         n.dark
-                          ? '#F1EFE9'
+                          ? 'var(--pg-code-fg)'
                           : n.accent
                             ? 'var(--pg-compliant)'
                             : 'var(--pg-text-primary)'
@@ -274,7 +274,7 @@ export function DocumentationPage({
                       y="172"
                       textAnchor="middle"
                       fontSize="10"
-                      fill={n.dark ? '#B2B4B1' : 'var(--pg-text-secondary)'}
+                      fill={n.dark ? 'var(--pg-code-muted)' : 'var(--pg-text-secondary)'}
                     >
                       {n.sub}
                     </text>
@@ -374,18 +374,18 @@ export function DocumentationPage({
             ].map((item) => (
               <div
                 key={item.id}
-                className="flex items-center justify-between gap-3 rounded-md border border-[var(--pg-divider)] bg-[#101214] px-4 py-2.5 text-[#F1EFE9]"
+                className="flex items-center justify-between gap-3 rounded-md border border-[var(--pg-divider)] bg-[var(--pg-code-bg)] px-4 py-2.5 text-[var(--pg-code-fg)]"
               >
                 <div className="min-w-0">
-                  <div className="text-[10.5px] font-mono uppercase tracking-wider text-[#8E9290]">
+                  <div className="text-[10.5px] font-mono uppercase tracking-wider text-[var(--pg-code-muted)]">
                     {item.label}
                   </div>
-                  <code className="font-mono text-xs text-[#F09881]">{item.cmd}</code>
+                  <code className="font-mono text-xs text-[var(--pg-code-accent)]">{item.cmd}</code>
                 </div>
                 <button
                   type="button"
                   onClick={() => void copyCommand(item.id, item.cmd)}
-                  className="inline-flex items-center gap-1 rounded border border-white/15 px-2.5 py-1 text-[11px] font-mono text-[#F1EFE9] hover:bg-white/10 cursor-pointer shrink-0"
+                  className="inline-flex items-center gap-1 rounded border border-white/15 px-2.5 py-1 text-[11px] font-mono text-[var(--pg-code-fg)] hover:bg-white/10 cursor-pointer shrink-0"
                 >
                   {copiedCmd === item.id ? (
                     <Check className="h-3 w-3" aria-hidden="true" />

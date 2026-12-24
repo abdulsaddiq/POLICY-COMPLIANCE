@@ -2,7 +2,7 @@ import React from 'react';
 
 /**
  * PolicyGuard emblem: folded document framed inside a refined shield
- * with a brushed silver-blue corner fold and verification mark.
+ * using the active Google Material You primary color and warm fold accent.
  */
 export function BrandMark({
   size = 28,
@@ -34,7 +34,7 @@ export function BrandMark({
       {/* Corner fold */}
       <path
         d="M19.5 5.25V10.25H24.5"
-        stroke="var(--pg-champagne)"
+        stroke="var(--pg-primary)"
         strokeWidth="1.75"
         strokeLinejoin="round"
         className={animated ? 'pg-draw-stroke' : undefined}

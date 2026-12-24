@@ -104,7 +104,7 @@ function PdfCanvasPage({
         </div>
       )}
       <canvas ref={canvasRef} className="block max-w-full h-auto" />
-      <div className="px-4 py-1.5 bg-[#292D35] border-t border-[rgba(210,215,225,0.16)] flex items-center justify-between text-[11px] font-mono text-[#B8BDC8]">
+      <div className="px-4 py-1.5 bg-[var(--pg-bg-secondary)] border-t border-[var(--pg-border-subtle)] flex items-center justify-between text-[11px] font-mono text-[var(--pg-text-secondary)]">
         <span>Page {pageNumber}</span>
         <span>{pdfDoc.numPages} total</span>
       </div>
@@ -289,7 +289,7 @@ export function PdfViewerModal({
       aria-modal="true"
       aria-labelledby="pdf-viewer-title"
       onClick={onClose}
-      className="fixed inset-0 z-[75] flex items-center justify-center bg-[#181B21]/65 backdrop-blur-xs p-0 sm:p-4 md:p-6"
+      className="fixed inset-0 z-[75] flex items-center justify-center bg-[var(--pg-modal-scrim)] backdrop-blur-xs p-0 sm:p-4 md:p-6"
     >
       <div
         onClick={(e) => e.stopPropagation()}

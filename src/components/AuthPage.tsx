@@ -22,9 +22,10 @@ import {
   XCircle,
 } from 'lucide-react';
 import { api } from '../api/client';
-import { AmbientCursor } from './AmbientCursor';
 import { BrandMark } from './BrandMark';
 import { SilverMistBackdrop } from './SilverMistBackdrop';
+import { ThemeStudio } from './ThemeSwitch';
+import type { ThemePreferences } from '../lib/themePreferences';
 import type { AuthUser, OtpChannel, OtpChallengeResponse } from '../types';
 
 type AuthMode = 'login' | 'signup' | 'forgot';
@@ -121,8 +122,8 @@ const STATUS_PREVIEWS: StatusPreviewItem[] = [
     note: 'No sign-off needed — proceed with standard booking.',
     color: 'var(--pg-compliant)',
     bg: 'var(--pg-compliant-bg)',
-    borderHover: 'rgba(82, 199, 154, 0.46)',
-    glow: 'rgba(82, 199, 154, 0.14)',
+    borderHover: 'var(--pg-compliant-border)',
+    glow: 'var(--pg-compliant-bg)',
     floatClass: 'pg-float-slow',
     indentClass: '',
   },
@@ -136,8 +137,8 @@ const STATUS_PREVIEWS: StatusPreviewItem[] = [
     note: 'Submit medical certificate to the Dean of Academics.',
     color: 'var(--pg-approval)',
     bg: 'var(--pg-approval-bg)',
-    borderHover: 'rgba(224, 180, 103, 0.46)',
-    glow: 'rgba(224, 180, 103, 0.13)',
+    borderHover: 'var(--pg-approval-border)',
+    glow: 'var(--pg-approval-bg)',
     floatClass: 'pg-float-slow-alt',
     indentClass: 'ml-6',
   },
@@ -151,8 +152,8 @@ const STATUS_PREVIEWS: StatusPreviewItem[] = [
     note: 'Update compensation terms or reduce to credit-only part-time.',
     color: 'var(--pg-non-compliant)',
     bg: 'var(--pg-non-compliant-bg)',
-    borderHover: 'rgba(224, 125, 134, 0.46)',
-    glow: 'rgba(224, 125, 134, 0.13)',
+    borderHover: 'var(--pg-non-compliant-border)',
+    glow: 'var(--pg-non-compliant-bg)',
     floatClass: '',
     indentClass: 'ml-2',
   },
@@ -381,8 +382,8 @@ function TactileCheckbox({
         <svg viewBox="0 0 14 14" className="h-3 w-3" fill="none">
           <path
             d="M2.8 7.3L5.6 10.1L11.2 4.1"
-            stroke="#0C1620"
-            strokeWidth="2.1"
+            stroke="var(--pg-primary-fg)"
+            strokeWidth="2.2"
             strokeLinecap="round"
             strokeLinejoin="round"
             className="pg-checkbox-mark"
@@ -581,9 +582,13 @@ function PreviewCodeNotice({
 
 export function AuthPage({
   hasUsers,
+  themePrefs,
+  onUpdateThemePrefs,
   onAuthenticated,
 }: {
   hasUsers: boolean;
+  themePrefs: ThemePreferences;
+  onUpdateThemePrefs: (patch: Partial<ThemePreferences>, origin?: { x: number; y: number }) => void;
   onAuthenticated: (user: AuthUser, isNewAccount: boolean) => void;
 }) {
   const [mode, setMode] = useState<AuthMode>(() => (hasUsers ? 'login' : 'signup'));
@@ -1043,17 +1048,18 @@ export function AuthPage({
 
   return (
     <div className="relative min-h-dvh w-full flex flex-col text-[var(--pg-text-primary)] overflow-x-clip">
+      <div className="pg-google-bar fixed top-0 inset-x-0 z-50 pointer-events-none" aria-hidden="true" />
       <SilverMistBackdrop />
-      <AmbientCursor />
 
       {/* Minimal Floating Top Bar */}
-      <header className="relative z-20 px-4 sm:px-8 pt-4 sm:pt-6 flex items-center justify-between max-w-[1220px] w-full mx-auto">
+      <header className="relative z-20 px-4 sm:px-8 pt-5 sm:pt-7 flex items-center justify-between max-w-[1220px] w-full mx-auto">
         <div className="flex items-center gap-2.5">
           <BrandMark size={30} className="text-[var(--pg-text-primary)]" />
           <span className="font-display text-[20px] font-semibold tracking-[-0.02em] text-[var(--pg-text-primary)]">
             PolicyGuard
           </span>
         </div>
+        <ThemeStudio prefs={themePrefs} onUpdate={onUpdateThemePrefs} />
       </header>
 
       {/* Main Split Editorial Auth Layout */}

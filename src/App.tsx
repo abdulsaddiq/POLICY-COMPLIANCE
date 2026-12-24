@@ -12,12 +12,21 @@ import {
 } from 'lucide-react';
 import { api, setUnauthorizedHandler } from './api/client';
 import { AccountModal } from './components/AccountModal';
+import { AmbientCursor } from './components/AmbientCursor';
 import { AuthPage } from './components/AuthPage';
 import { BrandMark } from './components/BrandMark';
+import { MaterialRipple } from './components/MaterialRipple';
 import { OpeningSequence } from './components/OpeningSequence';
 import { PdfViewerModal } from './components/PdfViewerModal';
 import { SilverMistBackdrop } from './components/SilverMistBackdrop';
+import { ThemeStudio } from './components/ThemeSwitch';
 import { ToastStack, type ToastItem } from './components/Toast';
+import {
+  applyThemePreferencesToDom,
+  readInitialThemePreferences,
+  runThemeTransition,
+  type ThemePreferences,
+} from './lib/themePreferences';
 import { ComplianceCheckPage } from './pages/ComplianceCheckPage';
 import { DocumentationPage } from './pages/DocumentationPage';
 import { EvaluationPage } from './pages/EvaluationPage';
@@ -95,11 +104,36 @@ export default function App() {
     activePage === 'policy_library' ||
     activePage === 'history';
 
-  // Ensure SilverMist charcoal-silver theme is always active on documentElement
+  // Interactive Google Material You theme preferences (5 palettes × Light/Dark + surface + cursor glow)
+  const [themePrefs, setThemePrefs] = useState<ThemePreferences>(() =>
+    readInitialThemePreferences()
+  );
+
   useEffect(() => {
-    document.documentElement.classList.add('dark');
-    document.documentElement.dataset.theme = 'dark';
-  }, []);
+    applyThemePreferencesToDom(themePrefs);
+  }, [themePrefs]);
+
+  const updateThemePrefs = useCallback(
+    (patch: Partial<ThemePreferences>, origin?: { x: number; y: number }) => {
+      const shouldReveal = patch.mode !== undefined || patch.palette !== undefined;
+      if (shouldReveal) {
+        runThemeTransition(() => {
+          setThemePrefs((prev) => {
+            const next = { ...prev, ...patch };
+            applyThemePreferencesToDom(next);
+            return next;
+          });
+        }, origin);
+      } else {
+        setThemePrefs((prev) => {
+          const next = { ...prev, ...patch };
+          applyThemePreferencesToDom(next);
+          return next;
+        });
+      }
+    },
+    []
+  );
 
   const pushToast = useCallback((tone: ToastItem['tone'], message: string) => {
     const id = `t_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
@@ -296,8 +330,12 @@ export default function App() {
   if (!currentUser) {
     return (
       <>
+        <MaterialRipple />
+        <AmbientCursor enabled={themePrefs.cursorFx} />
         <AuthPage
           hasUsers={hasUsers}
+          themePrefs={themePrefs}
+          onUpdateThemePrefs={updateThemePrefs}
           onAuthenticated={handleAuthenticated}
         />
         <ToastStack toasts={toasts} onDismiss={dismissToast} />
@@ -320,6 +358,9 @@ export default function App() {
 
   return (
     <div className="relative min-h-dvh flex text-[var(--pg-text-primary)] overflow-x-clip">
+      <div className="pg-google-bar fixed top-0 inset-x-0 z-50 pointer-events-none" aria-hidden="true" />
+      <MaterialRipple />
+      <AmbientCursor enabled={themePrefs.cursorFx} />
       <OpeningSequence />
       <SilverMistBackdrop />
 
@@ -357,16 +398,16 @@ export default function App() {
                   type="button"
                   aria-current={isActive ? 'page' : undefined}
                   onClick={() => handleNavigate(id)}
-                  className={`pg-btn w-full flex items-center justify-between gap-2.5 rounded-[14px] px-3.5 py-2.5 min-h-[44px] text-[14.5px] font-medium whitespace-nowrap cursor-pointer ${
+                  className={`pg-btn w-full flex items-center justify-between gap-2.5 rounded-full px-4 py-2.5 min-h-[44px] text-[14px] font-medium whitespace-nowrap cursor-pointer ${
                     isActive
-                      ? 'pg-glass-active text-[var(--pg-text-primary)] font-semibold'
-                      : 'text-[var(--pg-text-secondary)] hover:text-[var(--pg-text-primary)] hover:bg-[rgba(210,215,225,0.08)]'
+                      ? 'pg-glass-active font-semibold'
+                      : 'text-[var(--pg-text-secondary)] hover:text-[var(--pg-text-primary)] hover:bg-[var(--pg-hover-wash)]'
                   }`}
                 >
                   <span className="inline-flex items-center gap-3 min-w-0">
                     <Icon
                       className={`h-[18px] w-[18px] shrink-0 ${
-                        isActive ? 'text-[var(--pg-primary)]' : 'text-[var(--pg-silver-soft)]'
+                        isActive ? 'text-[var(--pg-tonal-fg)]' : 'text-[var(--pg-silver-soft)]'
                       }`}
                       aria-hidden="true"
                     />
@@ -375,10 +416,10 @@ export default function App() {
 
                   {badgeCount !== null && (
                     <span
-                      className="rounded-md px-1.5 py-0.5 text-[11.5px] font-mono leading-none tabular-nums"
+                      className="rounded-full px-2 py-0.5 text-[11px] font-mono leading-none tabular-nums"
                       style={{
-                        backgroundColor: 'rgba(210, 215, 225, 0.14)',
-                        color: isActive ? '#F0F1F4' : '#B8BDC8',
+                        backgroundColor: isActive ? 'var(--pg-card)' : 'var(--pg-chip-bg)',
+                        color: isActive ? 'var(--pg-text-primary)' : 'var(--pg-text-secondary)',
                       }}
                     >
                       {badgeCount}
@@ -389,31 +430,35 @@ export default function App() {
             })}
           </nav>
 
-          {/* Subtle SilverMist Brand Card (echoes reference sidebar card) */}
-          <div className="relative overflow-hidden rounded-[18px] border border-[var(--pg-border)] p-4 min-h-[138px] flex flex-col justify-between bg-[rgba(72,77,89,0.34)] shadow-[var(--pg-shadow-glass)]">
+          {/* Theme-Adaptive Workspace Feature Card */}
+          <div
+            className="relative overflow-hidden rounded-[22px] border border-[var(--pg-border)] p-4 min-h-[138px] flex flex-col justify-between shadow-[var(--pg-shadow-glass)]"
+            style={{ backgroundColor: 'var(--pg-media-bg)' }}
+          >
             <img
               src={silvermistBackdrop}
               alt=""
               aria-hidden="true"
               referrerPolicy="no-referrer"
-              className="pointer-events-none absolute inset-0 w-full h-full object-cover opacity-55 mix-blend-screen"
+              className="pointer-events-none absolute inset-0 w-full h-full object-cover opacity-30 mix-blend-screen"
             />
             <div
               aria-hidden="true"
-              className="pointer-events-none absolute inset-0 bg-gradient-to-br from-[#292D35]/35 via-transparent to-[#292D35]/70"
+              className="pointer-events-none absolute inset-0"
+              style={{ background: 'var(--pg-media-feature-scrim)' }}
             />
             <div className="relative z-10 flex items-start gap-2.5">
               <ShieldCheck
-                className="h-4.5 w-4.5 text-[var(--pg-primary)] shrink-0 mt-0.5"
+                className="h-4.5 w-4.5 text-white shrink-0 mt-0.5"
                 aria-hidden="true"
               />
-              <p className="text-[13.5px] font-medium leading-[1.45] text-[var(--pg-text-primary)]">
+              <p className="text-[13.5px] font-semibold leading-[1.42] text-white">
                 Stay compliant.
                 <br />
                 Work smarter.
               </p>
             </div>
-            <p className="relative z-10 text-[12px] text-[var(--pg-text-secondary)]">
+            <p className="relative z-10 text-[12px] leading-[1.45] text-white/80">
               Verified quotes from your policy library.
             </p>
           </div>
@@ -427,10 +472,10 @@ export default function App() {
               aria-haspopup="menu"
               aria-expanded={sidebarMenuOpen}
               onClick={() => setSidebarMenuOpen((v) => !v)}
-              className="w-full flex items-center justify-between gap-2.5 rounded-[12px] px-2 py-2 hover:bg-[rgba(210,215,225,0.08)] transition-colors cursor-pointer"
+              className="w-full flex items-center justify-between gap-2.5 rounded-[12px] px-2 py-2 hover:bg-[var(--pg-hover-wash)] transition-colors cursor-pointer"
             >
               <span className="flex items-center gap-2.5 min-w-0">
-                <span className="flex h-8.5 w-8.5 items-center justify-center rounded-full bg-[rgba(210,215,225,0.22)] border border-[rgba(226,231,240,0.34)] text-[12px] font-semibold text-[var(--pg-text-primary)] shrink-0">
+                <span className="flex h-8.5 w-8.5 items-center justify-center rounded-full bg-[var(--pg-avatar-bg)] border border-[var(--pg-avatar-border)] text-[12px] font-semibold text-[var(--pg-avatar-fg)] shrink-0">
                   {userInitials}
                 </span>
                 <span className="text-[13.5px] font-medium text-[var(--pg-text-primary)] truncate">
@@ -463,7 +508,7 @@ export default function App() {
                       setSidebarMenuOpen(false);
                       setAccountModalOpen(true);
                     }}
-                    className="w-full flex items-center gap-2 rounded-lg px-2.5 py-2 text-[13px] font-medium text-[var(--pg-text-primary)] hover:bg-[rgba(210,215,225,0.10)] cursor-pointer transition-colors"
+                    className="w-full flex items-center gap-2 rounded-lg px-2.5 py-2 text-[13px] font-medium text-[var(--pg-text-primary)] hover:bg-[var(--pg-hover-wash)] cursor-pointer transition-colors"
                   >
                     <UserCog className="h-4 w-4 text-[var(--pg-primary)]" aria-hidden="true" />
                     <span>Manage account</span>
@@ -485,7 +530,7 @@ export default function App() {
           <button
             type="button"
             onClick={() => setAccountModalOpen(true)}
-            className="w-full flex items-center gap-2.5 rounded-[12px] px-2.5 py-2 text-[13.5px] font-medium text-[var(--pg-text-secondary)] hover:text-[var(--pg-text-primary)] hover:bg-[rgba(210,215,225,0.08)] transition-colors cursor-pointer"
+            className="w-full flex items-center gap-2.5 rounded-[12px] px-2.5 py-2 text-[13.5px] font-medium text-[var(--pg-text-secondary)] hover:text-[var(--pg-text-primary)] hover:bg-[var(--pg-hover-wash)] transition-colors cursor-pointer"
           >
             <Settings className="h-4 w-4 text-[var(--pg-silver-soft)]" aria-hidden="true" />
             <span>Settings</span>
@@ -512,72 +557,78 @@ export default function App() {
 
             <div className="hidden lg:block" />
 
-            {/* Account Pill Menu */}
-            <div className="relative shrink-0" ref={accountMenuRef}>
-              <button
-                type="button"
-                aria-haspopup="menu"
-                aria-expanded={accountMenuOpen}
-                aria-label={`Account menu for ${currentUser.fullName}`}
-                onClick={() => setAccountMenuOpen((open) => !open)}
-                className="pg-glass pg-btn inline-flex items-center gap-2 rounded-full pl-1.5 pr-3 py-1.5 cursor-pointer"
-              >
-                <span className="flex h-7.5 w-7.5 items-center justify-center rounded-full bg-[rgba(210,215,225,0.22)] border border-[rgba(226,231,240,0.38)] text-[11.5px] font-semibold text-[var(--pg-text-primary)]">
-                  {userInitials}
-                </span>
-                <ChevronDown
-                  className={`h-3.5 w-3.5 text-[var(--pg-text-secondary)] transition-transform duration-160 ${
-                    accountMenuOpen ? 'rotate-180' : ''
-                  }`}
-                  aria-hidden="true"
-                />
-              </button>
+            {/* Right Header Controls: Theme Studio + Quick Mode + Google-style Account Ring */}
+            <div className="flex items-center gap-2 shrink-0">
+              <ThemeStudio prefs={themePrefs} onUpdate={updateThemePrefs} />
 
-              {accountMenuOpen && (
-                <div
-                  role="menu"
-                  className="pg-glass-modal pg-animate-dropdown absolute right-0 mt-2 w-60 rounded-[16px] p-2 z-50"
+              <div className="relative shrink-0" ref={accountMenuRef}>
+                <button
+                  type="button"
+                  aria-haspopup="menu"
+                  aria-expanded={accountMenuOpen}
+                  aria-label={`Account menu for ${currentUser.fullName}`}
+                  onClick={() => setAccountMenuOpen((open) => !open)}
+                  className="pg-btn inline-flex items-center gap-1.5 rounded-full p-0.5 pr-2 border border-[var(--pg-border)] bg-[var(--pg-surface)] hover:bg-[var(--pg-surface-elevated)] cursor-pointer"
                 >
-                  <div className="px-3 py-2.5 border-b border-[var(--pg-divider)] space-y-0.5">
-                    <p className="text-[14px] font-semibold text-[var(--pg-text-primary)] truncate">
-                      {currentUser.fullName}
-                    </p>
-                    <p className="text-[12px] text-[var(--pg-text-secondary)] truncate">
-                      {currentUser.email || currentUser.phone}
-                    </p>
-                    {currentUser.organization && (
-                      <p className="text-[11.5px] text-[var(--pg-text-muted)] truncate">
-                        {currentUser.organization}
+                  <span className="pg-google-ring inline-flex">
+                    <span className="pg-google-ring-inner flex h-7.5 w-7.5 items-center justify-center bg-[var(--pg-avatar-bg)] text-[11px] font-semibold text-[var(--pg-avatar-fg)]">
+                      {userInitials}
+                    </span>
+                  </span>
+                  <ChevronDown
+                    className={`h-3.5 w-3.5 text-[var(--pg-text-secondary)] transition-transform duration-160 ${
+                      accountMenuOpen ? 'rotate-180' : ''
+                    }`}
+                    aria-hidden="true"
+                  />
+                </button>
+
+                {accountMenuOpen && (
+                  <div
+                    role="menu"
+                    className="pg-glass-modal pg-animate-dropdown absolute right-0 mt-2 w-60 rounded-[16px] p-2 z-50"
+                  >
+                    <div className="px-3 py-2.5 border-b border-[var(--pg-divider)] space-y-0.5">
+                      <p className="text-[14px] font-semibold text-[var(--pg-text-primary)] truncate">
+                        {currentUser.fullName}
                       </p>
-                    )}
-                  </div>
+                      <p className="text-[12px] text-[var(--pg-text-secondary)] truncate">
+                        {currentUser.email || currentUser.phone}
+                      </p>
+                      {currentUser.organization && (
+                        <p className="text-[11.5px] text-[var(--pg-text-muted)] truncate">
+                          {currentUser.organization}
+                        </p>
+                      )}
+                    </div>
 
-                  <div className="pt-1.5 space-y-0.5">
-                    <button
-                      type="button"
-                      role="menuitem"
-                      onClick={() => {
-                        setAccountMenuOpen(false);
-                        setAccountModalOpen(true);
-                      }}
-                      className="w-full flex items-center gap-2.5 rounded-xl px-3 py-2 text-[13.5px] font-medium text-[var(--pg-text-primary)] hover:bg-[rgba(210,215,225,0.10)] cursor-pointer transition-colors"
-                    >
-                      <UserCog className="h-4 w-4 text-[var(--pg-primary)]" aria-hidden="true" />
-                      <span>Manage account</span>
-                    </button>
+                    <div className="pt-1.5 space-y-0.5">
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={() => {
+                          setAccountMenuOpen(false);
+                          setAccountModalOpen(true);
+                        }}
+                        className="w-full flex items-center gap-2.5 rounded-xl px-3 py-2 text-[13.5px] font-medium text-[var(--pg-text-primary)] hover:bg-[var(--pg-hover-wash)] cursor-pointer transition-colors"
+                      >
+                        <UserCog className="h-4 w-4 text-[var(--pg-primary)]" aria-hidden="true" />
+                        <span>Manage account</span>
+                      </button>
 
-                    <button
-                      type="button"
-                      role="menuitem"
-                      onClick={() => void handleLogout()}
-                      className="w-full flex items-center gap-2.5 rounded-xl px-3 py-2 text-[13.5px] font-medium text-[var(--pg-non-compliant)] hover:bg-[var(--pg-non-compliant-bg)] cursor-pointer transition-colors"
-                    >
-                      <LogOut className="h-4 w-4" aria-hidden="true" />
-                      <span>Sign out</span>
-                    </button>
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={() => void handleLogout()}
+                        className="w-full flex items-center gap-2.5 rounded-xl px-3 py-2 text-[13.5px] font-medium text-[var(--pg-non-compliant)] hover:bg-[var(--pg-non-compliant-bg)] cursor-pointer transition-colors"
+                      >
+                        <LogOut className="h-4 w-4" aria-hidden="true" />
+                        <span>Sign out</span>
+                      </button>
+                    </div>
                   </div>
-                </div>
-              )}
+                )}
+              </div>
             </div>
           </div>
         </header>
@@ -643,7 +694,7 @@ export default function App() {
         aria-label="Mobile navigation"
         className="lg:hidden fixed bottom-0 inset-x-0 z-40 px-4 pt-2 pg-safe-bottom pointer-events-none"
       >
-        <div className="pg-glass-nav pointer-events-auto mx-auto max-w-sm rounded-[18px] p-1.5 grid grid-cols-3 gap-1">
+        <div className="pg-glass-nav pointer-events-auto mx-auto max-w-sm rounded-[26px] p-1.5 grid grid-cols-3 gap-1">
           {PRIMARY_NAV.map(({ id, label, Icon }) => {
             const isActive = activePage === id;
             return (
@@ -652,15 +703,15 @@ export default function App() {
                 type="button"
                 aria-current={isActive ? 'page' : undefined}
                 onClick={() => handleNavigate(id)}
-                className={`flex flex-col items-center justify-center gap-1 rounded-[12px] py-2 min-h-[48px] text-[12px] font-medium whitespace-nowrap cursor-pointer transition-colors ${
+                className={`flex flex-col items-center justify-center gap-1 rounded-full py-2 min-h-[48px] text-[12px] font-medium whitespace-nowrap cursor-pointer transition-colors ${
                   isActive
-                    ? 'pg-glass-active text-[var(--pg-text-primary)] font-semibold'
+                    ? 'pg-glass-active font-semibold'
                     : 'text-[var(--pg-text-secondary)]'
                 }`}
               >
                 <Icon
                   className={`h-[18px] w-[18px] shrink-0 ${
-                    isActive ? 'text-[var(--pg-primary)]' : 'text-[var(--pg-silver-soft)]'
+                    isActive ? 'text-[var(--pg-tonal-fg)]' : 'text-[var(--pg-silver-soft)]'
                   }`}
                   aria-hidden="true"
                 />

@@ -2,10 +2,10 @@ import React, { useEffect, useState } from 'react';
 import { BrandMark } from './BrandMark';
 import { SilverMistBackdrop } from './SilverMistBackdrop';
 
-const INTRO_STORAGE_KEY = 'pg_intro_seen_silvermist_v1';
+const INTRO_STORAGE_KEY = 'pg_intro_seen_material_v1';
 
 /**
- * Brief SilverMist intro shown at most once per session.
+ * Brief PolicyGuard intro shown at most once per session.
  * Never delays navigation or reduced-motion users.
  */
 export function OpeningSequence({ onComplete }: { onComplete?: () => void }) {

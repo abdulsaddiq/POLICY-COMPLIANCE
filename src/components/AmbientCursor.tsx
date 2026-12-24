@@ -6,12 +6,13 @@ import React, { useEffect, useRef } from 'react';
  * Automatically disables on touch devices and when prefers-reduced-motion is enabled.
  * Smoothly fades the custom follower out inside text inputs so the native I-beam cursor stays crisp.
  */
-export function AmbientCursor() {
+export function AmbientCursor({ enabled = true }: { enabled?: boolean }) {
   const spotlightRef = useRef<HTMLDivElement | null>(null);
   const ringRef = useRef<HTMLDivElement | null>(null);
   const dotRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
+    if (!enabled) return;
     const canHover = window.matchMedia('(hover: hover) and (pointer: fine)').matches;
     const prefersReduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     if (!canHover || prefersReduced) return;
@@ -157,7 +158,9 @@ export function AmbientCursor() {
       document.removeEventListener('focusin', onFocusIn);
       document.removeEventListener('focusout', onFocusOut);
     };
-  }, []);
+  }, [enabled]);
+
+  if (!enabled) return null;
 
   return (
     <>

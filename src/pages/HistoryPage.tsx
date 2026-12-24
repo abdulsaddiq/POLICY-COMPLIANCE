@@ -431,7 +431,7 @@ export function HistoryPage({
         >
           <div
             onClick={closeDetailPanel}
-            className="fixed inset-0 bg-black/45 backdrop-blur-xs"
+            className="fixed inset-0 bg-[var(--pg-modal-scrim)] backdrop-blur-xs"
             aria-hidden="true"
           />
 
@@ -603,7 +603,7 @@ export function HistoryPage({
                                 <span>Open PDF</span>
                               </button>
                             </figcaption>
-                            <blockquote className="rounded-[10px] bg-[rgba(72,77,89,0.34)] border border-[var(--pg-border-subtle)] p-3 text-[13.5px] leading-[1.6]">
+                            <blockquote className="rounded-[10px] bg-[var(--pg-bg-secondary)] border border-[var(--pg-border-subtle)] p-3 text-[13.5px] leading-[1.6]">
                               {snap ? (
                                 <HighlightedQuoteText text={snap.text} quote={cit.exact_quote} />
                               ) : (

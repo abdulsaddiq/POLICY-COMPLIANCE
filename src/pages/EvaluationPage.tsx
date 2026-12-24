@@ -265,7 +265,7 @@ export function EvaluationPage({
                     data={retrievalChartData}
                     margin={{ top: 8, right: 16, left: -12, bottom: 0 }}
                   >
-                    <CartesianGrid strokeDasharray="3 3" stroke="rgba(120,121,113,0.22)" />
+                    <CartesianGrid strokeDasharray="3 3" stroke="var(--pg-divider)" />
                     <XAxis dataKey="metric" tick={{ fontSize: 12, fill: 'var(--pg-text-secondary)' }} />
                     <YAxis domain={[0, 100]} tick={{ fontSize: 12, fill: 'var(--pg-text-secondary)' }} />
                     <Tooltip
@@ -281,13 +281,13 @@ export function EvaluationPage({
                     <Bar
                       dataKey="BeforeRerank"
                       name="Before Rerank"
-                      fill="#AFC7EE"
+                      fill="var(--pg-chart-before)"
                       radius={[4, 4, 0, 0]}
                     />
                     <Bar
                       dataKey="AfterRerank"
                       name="After Rerank"
-                      fill="#1B4965"
+                      fill="var(--pg-chart-after)"
                       radius={[4, 4, 0, 0]}
                     />
                   </BarChart>

@@ -397,10 +397,8 @@ export function PolicyLibraryPage({
                   <span
                     className="rounded-md px-1.5 py-0.5 font-mono text-[11px] leading-none tabular-nums"
                     style={{
-                      backgroundColor: active
-                        ? 'rgba(226, 231, 240, 0.22)'
-                        : 'rgba(210, 215, 225, 0.12)',
-                      color: active ? '#F0F1F4' : 'var(--pg-text-secondary)',
+                      backgroundColor: active ? 'var(--pg-badge-bg)' : 'var(--pg-chip-bg)',
+                      color: active ? 'var(--pg-badge-fg)' : 'var(--pg-text-secondary)',
                     }}
                   >
                     {count}
@@ -640,7 +638,7 @@ export function PolicyLibraryPage({
           aria-modal="true"
           aria-labelledby="delete-policy-title"
           onClick={closeDeleteDialog}
-          className="fixed inset-0 z-[70] flex items-center justify-center bg-[#181B21]/60 backdrop-blur-xs p-4"
+          className="fixed inset-0 z-[70] flex items-center justify-center bg-[var(--pg-modal-scrim)] backdrop-blur-xs p-4"
         >
           <div
             onClick={(e) => e.stopPropagation()}
@@ -672,8 +670,9 @@ export function PolicyLibraryPage({
               </button>
               <button
                 type="button"
+                data-ripple-tone="light"
                 onClick={() => void handleConfirmDelete()}
-                className="pg-btn rounded-xl bg-[#C85C66] hover:bg-[#B24D57] px-4 py-2.5 min-h-[42px] text-[14px] font-semibold text-white cursor-pointer"
+                className="pg-btn rounded-full bg-[#C5221F] hover:bg-[#A50E0E] px-5 py-2.5 min-h-[42px] text-[14px] font-semibold text-white cursor-pointer"
               >
                 Delete policy
               </button>

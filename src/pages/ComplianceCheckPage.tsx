@@ -438,10 +438,9 @@ export function ComplianceCheckPage({
         <section className="xl:col-span-8 flex flex-col justify-between gap-5 min-w-0">
           {/* Heading Block */}
           <header className="pg-animate-hero space-y-3 pt-1">
-            <div className="inline-flex items-center gap-2 rounded-full border border-[var(--pg-border)] bg-[rgba(210,215,225,0.10)] px-3.5 py-1.5 text-[12.5px] font-medium text-[var(--pg-text-secondary)]">
-              <Sparkles className="h-3.5 w-3.5 text-[var(--pg-primary)]" aria-hidden="true" />
-              <span>AI Policy Compliance Assistant</span>
-            </div>
+            <p className="text-[12.5px] font-medium tracking-[0.01em] text-[var(--pg-primary)]">
+              AI Policy Compliance Assistant
+            </p>
 
             <div className="space-y-2">
               <h1 className="font-display text-[38px] sm:text-[48px] lg:text-[54px] font-semibold leading-[1.05] tracking-[-0.03em] text-[var(--pg-text-primary)]">
@@ -487,7 +486,7 @@ export function ComplianceCheckPage({
                           textareaRef.current?.focus();
                         }}
                         aria-label="Clear question"
-                        className="absolute top-3 right-3 inline-flex h-7 w-7 items-center justify-center rounded-lg text-[var(--pg-text-muted)] hover:text-[var(--pg-text-primary)] hover:bg-[rgba(210,215,225,0.12)] cursor-pointer transition-colors"
+                        className="absolute top-3 right-3 inline-flex h-7 w-7 items-center justify-center rounded-lg text-[var(--pg-text-muted)] hover:text-[var(--pg-text-primary)] hover:bg-[var(--pg-hover-wash-strong)] cursor-pointer transition-colors"
                       >
                         <X className="h-4 w-4" aria-hidden="true" />
                       </button>
@@ -593,7 +592,7 @@ export function ComplianceCheckPage({
                         key={item.label}
                         type="button"
                         onClick={() => fillComposer(item.full)}
-                        className="pg-chip rounded-full border border-[var(--pg-border-subtle)] bg-[rgba(210,215,225,0.08)] hover:bg-[rgba(210,215,225,0.16)] hover:border-[var(--pg-border-strong)] px-3 py-1.5 text-[12px] font-medium text-[var(--pg-text-primary)] whitespace-nowrap cursor-pointer"
+                        className="pg-chip rounded-full border border-[var(--pg-border)] bg-[var(--pg-chip-bg)] hover:bg-[var(--pg-chip-hover)] hover:border-[var(--pg-border-strong)] px-3 py-1.5 text-[12px] font-medium text-[var(--pg-text-primary)] whitespace-nowrap cursor-pointer"
                       >
                         {item.label}
                       </button>
@@ -607,7 +606,7 @@ export function ComplianceCheckPage({
                     className={`pg-btn group inline-flex items-center justify-center gap-2 rounded-full px-5 py-2.5 min-h-[42px] text-[14px] font-semibold whitespace-nowrap shrink-0 ${
                       hasText
                         ? 'pg-btn-accent cursor-pointer'
-                        : 'bg-[rgba(210,215,225,0.14)] text-[var(--pg-text-muted)] border border-[var(--pg-border-subtle)] cursor-not-allowed'
+                        : 'bg-[var(--pg-chip-bg)] text-[var(--pg-text-muted)] border border-[var(--pg-border-subtle)] cursor-not-allowed'
                     }`}
                   >
                     <Sparkles className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
@@ -627,7 +626,7 @@ export function ComplianceCheckPage({
                 role="status"
                 className="pg-glass-panel pg-scan-surface pg-animate-result rounded-[20px] px-6 sm:px-10 py-14 flex flex-col items-center text-center gap-4"
               >
-                <div className="flex h-14 w-14 items-center justify-center rounded-2xl border border-[var(--pg-border-strong)] bg-[rgba(175,199,238,0.14)]">
+                <div className="flex h-14 w-14 items-center justify-center rounded-2xl border border-[var(--pg-border-strong)] bg-[var(--pg-accent-soft)]">
                   <FileText className="h-6 w-6 text-[var(--pg-primary)]" aria-hidden="true" />
                 </div>
                 <div className="space-y-3 w-full max-w-xs">
@@ -684,7 +683,7 @@ export function ComplianceCheckPage({
                   </div>
 
                   {trace.assessment.required_approver && (
-                    <div className="flex items-start gap-2.5 rounded-[12px] bg-[rgba(41,45,53,0.52)] border border-[var(--pg-border-subtle)] px-4 py-3 text-[14px] text-[var(--pg-text-primary)]">
+                    <div className="flex items-start gap-2.5 rounded-[12px] bg-[var(--pg-surface-elevated)] border border-[var(--pg-border-subtle)] px-4 py-3 text-[14px] text-[var(--pg-text-primary)]">
                       <UserCheck className="h-4 w-4 shrink-0 mt-0.5 text-[var(--pg-primary)]" aria-hidden="true" />
                       <div>
                         <span className="font-semibold">Approval needed from: </span>
@@ -714,7 +713,7 @@ export function ComplianceCheckPage({
                     aria-expanded={evidenceOpen}
                     aria-controls="policy-evidence-panel"
                     onClick={() => setEvidenceOpen((open) => !open)}
-                    className="inline-flex items-center gap-2 rounded-[10px] px-2.5 py-1.5 -ml-2.5 text-[14px] font-semibold text-[var(--pg-text-primary)] hover:bg-[rgba(210,215,225,0.10)] cursor-pointer transition-colors"
+                    className="inline-flex items-center gap-2 rounded-[10px] px-2.5 py-1.5 -ml-2.5 text-[14px] font-semibold text-[var(--pg-text-primary)] hover:bg-[var(--pg-hover-wash)] cursor-pointer transition-colors"
                   >
                     <Bookmark className="h-4 w-4 text-[var(--pg-primary)]" aria-hidden="true" />
                     <span>View supporting policy quotes</span>
@@ -734,7 +733,7 @@ export function ComplianceCheckPage({
                     <div className="pg-accordion-inner">
                       <div className="pt-2 space-y-3">
                         {trace.assessment.citations.length === 0 ? (
-                          <p className="rounded-[12px] bg-[rgba(41,45,53,0.48)] border border-[var(--pg-border-subtle)] px-4 py-3 text-[13.5px] text-[var(--pg-text-secondary)]">
+                          <p className="rounded-[12px] bg-[var(--pg-surface-elevated)] border border-[var(--pg-border-subtle)] px-4 py-3 text-[13.5px] text-[var(--pg-text-secondary)]">
                             No matching policy passage was found for this request. Check with your manager or policy owner before proceeding.
                           </p>
                         ) : (
@@ -743,7 +742,7 @@ export function ComplianceCheckPage({
                             return (
                               <figure
                                 key={`${cit.chunk_id}-${idx}`}
-                                className="rounded-[14px] bg-[rgba(41,45,53,0.56)] border border-[var(--pg-border-subtle)] p-4 space-y-2.5"
+                                className="rounded-[14px] bg-[var(--pg-surface-elevated)] border border-[var(--pg-border-subtle)] p-4 space-y-2.5"
                               >
                                 <figcaption className="flex flex-wrap items-center justify-between gap-2 text-[13px]">
                                   <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
@@ -770,7 +769,7 @@ export function ComplianceCheckPage({
                                   </button>
                                 </figcaption>
 
-                                <blockquote className="rounded-[10px] bg-[rgba(72,77,89,0.34)] border border-[var(--pg-border-subtle)] p-3 text-[14px] leading-[1.6]">
+                                <blockquote className="rounded-[10px] bg-[var(--pg-bg-secondary)] border border-[var(--pg-border-subtle)] p-3 text-[14px] leading-[1.6]">
                                   {snap ? (
                                     <HighlightedQuoteText text={snap.text} quote={cit.exact_quote} />
                                   ) : (
@@ -838,8 +837,8 @@ export function ComplianceCheckPage({
               >
                 <defs>
                   <linearGradient id="pgSilverRing" x1="0%" y1="0%" x2="100%" y2="100%">
-                    <stop offset="0%" stopColor="#AFC7EE" />
-                    <stop offset="100%" stopColor="#45C69A" />
+                    <stop offset="0%" style={{ stopColor: 'var(--pg-ring-start)' }} />
+                    <stop offset="100%" style={{ stopColor: 'var(--pg-ring-end)' }} />
                   </linearGradient>
                 </defs>
                 <circle
@@ -847,7 +846,7 @@ export function ComplianceCheckPage({
                   cy="56"
                   r={ringRadius}
                   fill="none"
-                  stroke="rgba(210, 215, 225, 0.16)"
+                  stroke="var(--pg-ring-track)"
                   strokeWidth="8"
                 />
                 <circle
@@ -855,7 +854,7 @@ export function ComplianceCheckPage({
                   cy="56"
                   r={ringRadius}
                   fill="none"
-                  stroke={stats.complianceRate !== null ? 'url(#pgSilverRing)' : 'rgba(210,215,225,0.22)'}
+                  stroke={stats.complianceRate !== null ? 'url(#pgSilverRing)' : 'var(--pg-ring-track)'}
                   strokeWidth="8"
                   strokeLinecap="round"
                   strokeDasharray={ringCirc}
@@ -878,7 +877,7 @@ export function ComplianceCheckPage({
             {/* Real Policy & Check Counts */}
             <div className="space-y-4 min-w-0">
               <div className="flex items-center gap-3">
-                <span className="flex h-9 w-9 items-center justify-center rounded-[10px] bg-[rgba(210,215,225,0.12)] border border-[var(--pg-border-subtle)] text-[var(--pg-text-primary)] shrink-0">
+                <span className="flex h-9 w-9 items-center justify-center rounded-[10px] bg-[var(--pg-chip-bg)] border border-[var(--pg-border-subtle)] text-[var(--pg-primary)] shrink-0">
                   <FileText className="h-4 w-4" aria-hidden="true" />
                 </span>
                 <div className="min-w-0">
@@ -892,7 +891,7 @@ export function ComplianceCheckPage({
               </div>
 
               <div className="flex items-center gap-3">
-                <span className="flex h-9 w-9 items-center justify-center rounded-[10px] bg-[rgba(210,215,225,0.12)] border border-[var(--pg-border-subtle)] text-[var(--pg-text-primary)] shrink-0">
+                <span className="flex h-9 w-9 items-center justify-center rounded-[10px] bg-[var(--pg-chip-bg)] border border-[var(--pg-border-subtle)] text-[var(--pg-primary)] shrink-0">
                   <Clock className="h-4 w-4" aria-hidden="true" />
                 </span>
                 <div className="min-w-0">
@@ -916,9 +915,9 @@ export function ComplianceCheckPage({
             >
               <defs>
                 <linearGradient id="pgSparkStroke" x1="0%" y1="0%" x2="100%" y2="0%">
-                  <stop offset="0%" stopColor="#9299A8" />
-                  <stop offset="55%" stopColor="#AFC7EE" />
-                  <stop offset="100%" stopColor="#E3E7F0" />
+                  <stop offset="0%" style={{ stopColor: 'var(--pg-spark-1)' }} />
+                  <stop offset="55%" style={{ stopColor: 'var(--pg-spark-2)' }} />
+                  <stop offset="100%" style={{ stopColor: 'var(--pg-spark-3)' }} />
                 </linearGradient>
               </defs>
               <path
@@ -959,7 +958,7 @@ export function ComplianceCheckPage({
           <div
             role="tablist"
             aria-label="Filter scenarios"
-            className="inline-flex flex-wrap items-center gap-1 rounded-[14px] p-1 bg-[rgba(41,45,53,0.52)] border border-[var(--pg-border-subtle)] self-start sm:self-auto"
+            className="inline-flex flex-wrap items-center gap-1 rounded-[14px] p-1 bg-[var(--pg-bg-secondary)] border border-[var(--pg-border-subtle)] self-start sm:self-auto"
           >
             {SCENARIO_GROUPS.map(({ id, label, Icon }) => {
               const active = scenarioGroup === id;
@@ -1005,43 +1004,45 @@ export function ComplianceCheckPage({
                 key={ex.id}
                 type="button"
                 onClick={() => handleExampleClick(ex)}
-                className={`pg-card-interactive ${stagger} group relative overflow-hidden rounded-[18px] border border-[var(--pg-border)] text-left flex flex-col justify-between p-5 min-h-[168px] cursor-pointer bg-[#484D59] shadow-[var(--pg-shadow-glass)]`}
+                className={`pg-card-interactive ${stagger} group relative overflow-hidden rounded-[22px] border border-[var(--pg-border)] text-left flex flex-col justify-between p-5 min-h-[168px] cursor-pointer shadow-[var(--pg-shadow-glass)]`}
+                style={{ backgroundColor: 'var(--pg-media-bg)' }}
               >
-                {/* Monochrome Silver Background Photograph + Measured Readability Scrim */}
+                {/* Photographic Backdrop + Theme-Adaptive High-Contrast Scrim */}
                 <img
                   src={ex.image}
                   alt=""
                   aria-hidden="true"
                   referrerPolicy="no-referrer"
-                  className="pointer-events-none absolute inset-0 w-full h-full object-cover opacity-55 transition-transform duration-300 group-hover:scale-105"
+                  className="pointer-events-none absolute inset-0 w-full h-full object-cover opacity-58 transition-transform duration-300 group-hover:scale-105"
                 />
                 <div
                   aria-hidden="true"
-                  className="pointer-events-none absolute inset-0 bg-gradient-to-r from-[#292D35]/92 via-[#343943]/78 to-[#343943]/30"
+                  className="pointer-events-none absolute inset-0"
+                  style={{ background: 'var(--pg-media-scrim)' }}
                 />
 
                 {/* Top Icon Tile */}
-                <div className="relative z-10 flex h-10 w-10 items-center justify-center rounded-[12px] bg-[rgba(210,215,225,0.18)] border border-[rgba(226,231,240,0.28)] text-[var(--pg-text-primary)] backdrop-blur-md">
+                <div className="relative z-10 flex h-10 w-10 items-center justify-center rounded-2xl bg-white/15 border border-white/25 text-white backdrop-blur-md">
                   <Icon className="h-4.5 w-4.5" aria-hidden="true" />
                 </div>
 
                 {/* Copy & Bottom Action Row */}
                 <div className="relative z-10 space-y-2 pt-5">
                   <div className="space-y-0.5">
-                    <div className="font-display text-[17px] font-semibold text-[var(--pg-text-primary)]">
+                    <div className="font-display text-[17px] font-semibold text-white">
                       {ex.label}
                     </div>
-                    <p className="text-[13.5px] leading-[1.45] text-[var(--pg-text-secondary)] max-w-[260px]">
+                    <p className="text-[13.5px] leading-[1.45] text-white/80 max-w-[260px]">
                       &ldquo;{ex.prompt}&rdquo;
                     </p>
                   </div>
 
                   <div className="flex items-center justify-between gap-2 pt-1.5">
-                    <span className="inline-flex items-center gap-1.5 text-[13px] font-medium text-[var(--pg-text-primary)] group-hover:text-[var(--pg-primary)] transition-colors">
+                    <span className="inline-flex items-center gap-1.5 text-[13px] font-medium text-white/95 group-hover:text-white transition-colors">
                       <span>Try scenario</span>
                       <ArrowRight className="h-3.5 w-3.5 transition-transform duration-160 group-hover:translate-x-0.5" aria-hidden="true" />
                     </span>
-                    <span className="flex h-8 w-8 items-center justify-center rounded-full border border-[rgba(226,231,240,0.34)] bg-[rgba(41,45,53,0.48)] text-[var(--pg-text-primary)] transition-colors group-hover:bg-[rgba(226,231,240,0.22)]">
+                    <span className="flex h-8 w-8 items-center justify-center rounded-full border border-white/30 bg-white/12 text-white transition-colors group-hover:bg-white/25">
                       <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
                     </span>
                   </div>
