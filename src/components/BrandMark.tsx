@@ -34,7 +34,7 @@ export function BrandMark({
       {/* Corner fold */}
       <path
         d="M19.5 5.25V10.25H24.5"
-        stroke="var(--pg-primary)"
+        stroke="var(--pg-champagne)"
         strokeWidth="1.75"
         strokeLinejoin="round"
         className={animated ? 'pg-draw-stroke' : undefined}

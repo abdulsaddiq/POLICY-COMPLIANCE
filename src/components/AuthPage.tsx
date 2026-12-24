@@ -7,6 +7,7 @@ import {
   Building2,
   Check,
   CheckCircle2,
+  ChevronDown,
   Copy,
   Eye,
   EyeOff,
@@ -21,6 +22,7 @@ import {
   XCircle,
 } from 'lucide-react';
 import { api } from '../api/client';
+import { AmbientCursor } from './AmbientCursor';
 import { BrandMark } from './BrandMark';
 import { SilverMistBackdrop } from './SilverMistBackdrop';
 import type { AuthUser, OtpChannel, OtpChallengeResponse } from '../types';
@@ -43,11 +45,353 @@ function passwordStrength(password: string): { score: number; label: string; col
   return { score: 4, label: 'Strong password', color: 'var(--pg-compliant)' };
 }
 
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+
+function isValidEmail(raw: string): boolean {
+  const trimmed = raw.trim();
+  return trimmed.length > 0 && trimmed.length <= 254 && EMAIL_RE.test(trimmed);
+}
+
+function isValidPhone(raw: string): boolean {
+  const trimmed = raw.trim();
+  if (!trimmed || /[a-zA-Z]/.test(trimmed)) return false;
+  const digits = trimmed.replace(/\D/g, '');
+  return digits.length >= 7 && digits.length <= 15;
+}
+
+function validateIdentifier(raw: string): string | null {
+  const trimmed = raw.trim();
+  if (!trimmed) return 'Enter your email address or phone number.';
+  if (trimmed.includes('@')) {
+    return isValidEmail(trimmed) ? null : 'Enter a valid email address (for example, you@company.com).';
+  }
+  if (/[a-zA-Z]/.test(trimmed)) {
+    return 'Enter a valid email address (with @) or a 7–15 digit phone number.';
+  }
+  return isValidPhone(trimmed)
+    ? null
+    : 'Enter a valid phone number (7 to 15 digits).';
+}
+
 function detectInputKind(raw: string): 'email' | 'phone' | 'idle' {
   const trimmed = raw.trim();
   if (!trimmed) return 'idle';
   if (trimmed.includes('@') || /[a-zA-Z]/.test(trimmed)) return 'email';
   return 'phone';
+}
+
+function getApiErrorCode(err: unknown): string | null {
+  if (err && typeof err === 'object' && 'code' in err && typeof (err as { code?: unknown }).code === 'string') {
+    return (err as { code: string }).code;
+  }
+  return null;
+}
+
+function focusField(id: string) {
+  window.requestAnimationFrame(() => {
+    const el = document.getElementById(id);
+    if (el instanceof HTMLElement) el.focus();
+  });
+}
+
+interface StatusPreviewItem {
+  id: 'compliant' | 'approval' | 'non_compliant';
+  label: string;
+  source: string;
+  summary: string;
+  clause: string;
+  quote: string;
+  note: string;
+  color: string;
+  bg: string;
+  borderHover: string;
+  glow: string;
+  floatClass?: string;
+  indentClass?: string;
+}
+
+const STATUS_PREVIEWS: StatusPreviewItem[] = [
+  {
+    id: 'compliant',
+    label: 'Compliant',
+    source: 'Travel · p. 2',
+    summary: 'Chicago hotel at $205/night is within standard tier.',
+    clause: 'Section 3.2 · Lodging Caps',
+    quote: '“Standard-tier lodging in Tier-1 US cities is covered up to $220/night before local taxes.”',
+    note: 'No sign-off needed — proceed with standard booking.',
+    color: 'var(--pg-compliant)',
+    bg: 'var(--pg-compliant-bg)',
+    borderHover: 'rgba(82, 199, 154, 0.46)',
+    glow: 'rgba(82, 199, 154, 0.14)',
+    floatClass: 'pg-float-slow',
+    indentClass: '',
+  },
+  {
+    id: 'approval',
+    label: 'Requires Approval',
+    source: 'Attendance · p. 1',
+    summary: 'Medical condonation at 68% needs Dean sign-off.',
+    clause: 'Section 2.4 · Medical Exemptions',
+    quote: '“Attendance between 65% and 74% with hospital documentation may be condoned by the Dean.”',
+    note: 'Submit medical certificate to the Dean of Academics.',
+    color: 'var(--pg-approval)',
+    bg: 'var(--pg-approval-bg)',
+    borderHover: 'rgba(224, 180, 103, 0.46)',
+    glow: 'rgba(224, 180, 103, 0.13)',
+    floatClass: 'pg-float-slow-alt',
+    indentClass: 'ml-6',
+  },
+  {
+    id: 'non_compliant',
+    label: 'Non-Compliant',
+    source: 'Internships · p. 1',
+    summary: "Full-time unpaid student internships aren't permitted.",
+    clause: 'Section 1.3 · Minimum Stipend',
+    quote: '“Full-time student internships exceeding 30 days must provide a stipend above the policy floor.”',
+    note: 'Update compensation terms or reduce to credit-only part-time.',
+    color: 'var(--pg-non-compliant)',
+    bg: 'var(--pg-non-compliant-bg)',
+    borderHover: 'rgba(224, 125, 134, 0.46)',
+    glow: 'rgba(224, 125, 134, 0.13)',
+    floatClass: '',
+    indentClass: 'ml-2',
+  },
+];
+
+function StatusPreviewCard({
+  item,
+  expanded,
+  onToggle,
+}: {
+  item: StatusPreviewItem;
+  expanded: boolean;
+  onToggle: () => void;
+}) {
+  const cardRef = useRef<HTMLButtonElement | null>(null);
+  const [pulsing, setPulsing] = useState(false);
+
+  const Icon =
+    item.id === 'compliant'
+      ? CheckCircle2
+      : item.id === 'approval'
+        ? AlertTriangle
+        : XCircle;
+
+  function handlePointerMove(e: React.PointerEvent<HTMLButtonElement>) {
+    if (e.pointerType !== 'mouse') return;
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    const el = cardRef.current;
+    if (!el) return;
+    const rect = el.getBoundingClientRect();
+    const x = e.clientX - rect.left;
+    const y = e.clientY - rect.top;
+    const nx = (x / rect.width) * 2 - 1;
+    const ny = (y / rect.height) * 2 - 1;
+    el.style.setProperty('--mx', `${x.toFixed(1)}px`);
+    el.style.setProperty('--my', `${y.toFixed(1)}px`);
+    el.style.transform = `perspective(900px) rotateX(${(-ny * 2.4).toFixed(2)}deg) rotateY(${(nx * 2.8).toFixed(2)}deg) translate3d(0, -3px, 0)`;
+  }
+
+  function handlePointerLeave() {
+    const el = cardRef.current;
+    if (!el) return;
+    el.style.transform = '';
+  }
+
+  function handleClick() {
+    setPulsing(true);
+    window.setTimeout(() => setPulsing(false), 260);
+    onToggle();
+  }
+
+  return (
+    <button
+      ref={cardRef}
+      type="button"
+      data-cursor="card"
+      data-expanded={expanded ? 'true' : 'false'}
+      aria-expanded={expanded}
+      onClick={handleClick}
+      onPointerMove={handlePointerMove}
+      onPointerLeave={handlePointerLeave}
+      style={
+        {
+          '--status-border-hover': item.borderHover,
+          '--status-glow': item.glow,
+        } as React.CSSProperties
+      }
+      className={`pg-glass pg-status-card ${expanded ? '' : item.floatClass || ''} ${pulsing ? 'pg-status-card-pulse' : ''} ${item.indentClass || ''} w-full text-left rounded-2xl p-4 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2`}
+    >
+      <div className="relative z-10 flex items-center gap-3.5">
+        <div
+          className="flex h-10 w-10 items-center justify-center rounded-xl shrink-0 transition-transform duration-200"
+          style={{
+            backgroundColor: item.bg,
+            color: item.color,
+            transform: expanded ? 'scale(1.04)' : undefined,
+          }}
+        >
+          <Icon className="h-5 w-5" aria-hidden="true" />
+        </div>
+        <div className="min-w-0 flex-1">
+          <div className="flex items-center justify-between gap-2">
+            <span
+              className="text-[12.5px] font-semibold tracking-[0.01em]"
+              style={{ color: item.color }}
+            >
+              {item.label}
+            </span>
+            <span className="inline-flex items-center gap-1.5 font-mono text-[11px] text-[var(--pg-text-muted)] shrink-0">
+              <span>{item.source}</span>
+              <ChevronDown
+                className="h-3.5 w-3.5 transition-transform duration-200"
+                style={{ transform: expanded ? 'rotate(180deg)' : 'rotate(0deg)' }}
+                aria-hidden="true"
+              />
+            </span>
+          </div>
+          <p className="text-[14px] font-medium text-[var(--pg-text-primary)] truncate">
+            {item.summary}
+          </p>
+        </div>
+      </div>
+
+      <div className="pg-accordion relative z-10" data-open={expanded ? 'true' : 'false'}>
+        <div className="pg-accordion-inner">
+          <div className="mt-3 pt-3 border-t border-[var(--pg-divider)] space-y-1.5 pl-[54px] pr-1">
+            <p className="text-[12.5px] italic text-[var(--pg-text-secondary)] leading-relaxed">
+              {item.quote}
+            </p>
+            <p className="text-[11.5px] text-[var(--pg-text-muted)] flex items-center justify-between gap-2 pt-0.5">
+              <span>{item.note}</span>
+              <span className="font-mono text-[10.5px] shrink-0 text-[var(--pg-champagne)]/80">
+                {item.clause}
+              </span>
+            </p>
+          </div>
+        </div>
+      </div>
+    </button>
+  );
+}
+
+function MagneticButton({
+  children,
+  className = '',
+  disabled,
+  type = 'submit',
+}: {
+  children: React.ReactNode;
+  className?: string;
+  disabled?: boolean;
+  type?: 'button' | 'submit' | 'reset';
+}) {
+  const btnRef = useRef<HTMLButtonElement | null>(null);
+
+  function handlePointerMove(e: React.PointerEvent<HTMLButtonElement>) {
+    if (disabled || e.pointerType !== 'mouse') return;
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    const el = btnRef.current;
+    if (!el) return;
+    const rect = el.getBoundingClientRect();
+    const dx = (e.clientX - (rect.left + rect.width / 2)) / (rect.width / 2);
+    const dy = (e.clientY - (rect.top + rect.height / 2)) / (rect.height / 2);
+    el.style.transform = `translate3d(${(dx * 3.2).toFixed(2)}px, ${(dy * 2.2 - 1).toFixed(2)}px, 0)`;
+  }
+
+  function handlePointerLeave() {
+    const el = btnRef.current;
+    if (!el) return;
+    el.style.transform = '';
+  }
+
+  function handlePointerDown() {
+    if (disabled) return;
+    const el = btnRef.current;
+    if (!el) return;
+    el.style.transform = 'translate3d(0, 0.5px, 0) scale(0.984)';
+  }
+
+  function handlePointerUp(e: React.PointerEvent<HTMLButtonElement>) {
+    handlePointerMove(e);
+  }
+
+  return (
+    <button
+      ref={btnRef}
+      type={type}
+      disabled={disabled}
+      onPointerMove={handlePointerMove}
+      onPointerLeave={handlePointerLeave}
+      onPointerDown={handlePointerDown}
+      onPointerUp={handlePointerUp}
+      className={`pg-btn pg-btn-accent pg-btn-sheen pg-tap-ring ${className}`}
+    >
+      <span className="relative z-10 inline-flex items-center justify-center gap-2">
+        {children}
+      </span>
+    </button>
+  );
+}
+
+function PasswordEyeToggle({
+  visible,
+  onToggle,
+}: {
+  visible: boolean;
+  onToggle: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onToggle}
+      aria-label={visible ? 'Hide password' : 'Show password'}
+      aria-pressed={visible}
+      className="absolute right-2.5 top-1/2 -translate-y-1/2 inline-flex h-8 w-8 items-center justify-center rounded-lg text-[var(--pg-text-muted)] hover:text-[var(--pg-champagne)] hover:bg-[var(--pg-glass)] transition-colors cursor-pointer"
+    >
+      <span className="pg-eye-slot" aria-hidden="true">
+        <EyeOff className="pg-eye-glyph h-4 w-4" data-visible={visible ? 'true' : 'false'} />
+        <Eye className="pg-eye-glyph h-4 w-4" data-visible={visible ? 'false' : 'true'} />
+      </span>
+    </button>
+  );
+}
+
+function TactileCheckbox({
+  checked,
+  onChange,
+  label,
+}: {
+  checked: boolean;
+  onChange: (next: boolean) => void;
+  label: string;
+}) {
+  return (
+    <label className="inline-flex items-center gap-2.5 text-[13.5px] text-[var(--pg-text-secondary)] hover:text-[var(--pg-text-primary)] cursor-pointer select-none pt-0.5 transition-colors">
+      <input
+        type="checkbox"
+        checked={checked}
+        onChange={(e) => onChange(e.target.checked)}
+        className="sr-only"
+      />
+      <span
+        aria-hidden="true"
+        className="pg-checkbox-box relative flex h-[18px] w-[18px] items-center justify-center rounded-[5px] border border-[var(--pg-border-strong)] bg-[var(--pg-surface-input)] shrink-0"
+      >
+        <svg viewBox="0 0 14 14" className="h-3 w-3" fill="none">
+          <path
+            d="M2.8 7.3L5.6 10.1L11.2 4.1"
+            stroke="#0C1620"
+            strokeWidth="2.1"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            className="pg-checkbox-mark"
+          />
+        </svg>
+      </span>
+      <span>{label}</span>
+    </label>
+  );
 }
 
 function OtpInput({
@@ -153,7 +497,7 @@ function OtpInput({
           onKeyDown={(e) => handleKeyDown(index, e)}
           onPaste={handlePaste}
           onFocus={(e) => e.currentTarget.select()}
-          className="h-12 sm:h-13 w-full rounded-xl bg-[var(--pg-surface-input)] border border-[var(--pg-border-subtle)] text-center font-mono text-[20px] font-semibold text-[var(--pg-text-primary)] focus:outline-none focus:border-[var(--pg-accent)] focus:ring-2 focus:ring-[var(--pg-accent)]/20 transition-all disabled:opacity-60"
+          className="pg-auth-input h-12 sm:h-13 w-full rounded-xl bg-[var(--pg-surface-input)] border border-[var(--pg-border-subtle)] text-center font-mono text-[20px] font-semibold text-[var(--pg-text-primary)] disabled:opacity-60"
         />
       ))}
     </div>
@@ -252,7 +596,22 @@ export function AuthPage({
   const [submitting, setSubmitting] = useState(false);
   const [resending, setResending] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [errorCode, setErrorCode] = useState<string | null>(null);
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [notice, setNotice] = useState<string | null>(null);
+  const [expandedPreviewId, setExpandedPreviewId] = useState<StatusPreviewItem['id'] | null>(null);
+  const reducedMotionRef = useRef(false);
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || !window.matchMedia) return;
+    const mq = window.matchMedia('(prefers-reduced-motion: reduce)');
+    reducedMotionRef.current = mq.matches;
+    const onChange = (event: MediaQueryListEvent) => {
+      reducedMotionRef.current = event.matches;
+    };
+    mq.addEventListener?.('change', onChange);
+    return () => mq.removeEventListener?.('change', onChange);
+  }, []);
 
   // Login fields
   const [identifier, setIdentifier] = useState('');
@@ -267,6 +626,7 @@ export function AuthPage({
   const [signupChannelChoice, setSignupChannelChoice] = useState<OtpChannel>('email');
   const [signupOtp, setSignupOtp] = useState('');
   const [signupChallenge, setSignupChallenge] = useState<OtpChallengeResponse | null>(null);
+  const [signupChallengeKey, setSignupChallengeKey] = useState<string | null>(null);
   const [signupCooldown, setSignupCooldown] = useState(0);
 
   // Forgot password fields
@@ -296,7 +656,32 @@ export function AuthPage({
 
   function clearFeedback() {
     setError(null);
+    setErrorCode(null);
+    setFieldErrors({});
     setNotice(null);
+  }
+
+  function clearFieldError(field: string) {
+    setFieldErrors((prev) => {
+      if (!prev[field]) return prev;
+      const next = { ...prev };
+      delete next[field];
+      return next;
+    });
+    if (error) {
+      setError(null);
+      setErrorCode(null);
+    }
+  }
+
+  function handleCardPointerMove(e: React.PointerEvent<HTMLDivElement>) {
+    if (e.pointerType !== 'mouse' || reducedMotionRef.current) return;
+    const rect = e.currentTarget.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return;
+    const px = ((e.clientX - rect.left) / rect.width) * 100;
+    const py = ((e.clientY - rect.top) / rect.height) * 100;
+    e.currentTarget.style.setProperty('--px', `${px.toFixed(1)}%`);
+    e.currentTarget.style.setProperty('--py', `${py.toFixed(1)}%`);
   }
 
   function switchMode(next: AuthMode) {
@@ -307,6 +692,13 @@ export function AuthPage({
     if (next === 'signup') {
       setSignupStep('details');
       setSignupOtp('');
+      if (identifier.trim() && !email.trim() && !phone.trim()) {
+        if (identifier.includes('@') && isValidEmail(identifier)) {
+          setEmail(identifier.trim());
+        } else if (isValidPhone(identifier)) {
+          setPhone(identifier.trim());
+        }
+      }
     }
     if (next === 'forgot') {
       setForgotStep('request');
@@ -340,12 +732,16 @@ export function AuthPage({
     if (submitting) return;
     clearFeedback();
 
-    if (!identifier.trim()) {
-      setError('Enter your email address or phone number.');
-      return;
-    }
+    const nextFieldErrors: Record<string, string> = {};
+    const idError = validateIdentifier(identifier);
+    if (idError) nextFieldErrors.loginIdentifier = idError;
     if (!loginPassword) {
-      setError('Enter your password.');
+      nextFieldErrors.loginPassword = 'Enter your password.';
+    }
+
+    if (Object.keys(nextFieldErrors).length > 0) {
+      setFieldErrors(nextFieldErrors);
+      focusField(nextFieldErrors.loginIdentifier ? 'login-identifier' : 'login-password');
       return;
     }
 
@@ -358,6 +754,7 @@ export function AuthPage({
       });
       onAuthenticated(res.user, false);
     } catch (err) {
+      setErrorCode(getApiErrorCode(err));
       setError(err instanceof Error ? err.message : "Couldn't sign you in. Please try again.");
     } finally {
       setSubmitting(false);
@@ -369,6 +766,11 @@ export function AuthPage({
     return email.trim() ? 'email' : 'phone';
   }
 
+  function currentSignupChallengeKey(channel: OtpChannel): string {
+    const destination = channel === 'email' ? email.trim().toLowerCase() : phone.replace(/\D/g, '');
+    return `${channel}:${destination}`;
+  }
+
   async function sendSignupOtp(isResend = false) {
     if (isResend) setResending(true);
     else setSubmitting(true);
@@ -376,6 +778,7 @@ export function AuthPage({
 
     try {
       const channel = selectedSignupChannel();
+      const challengeKey = currentSignupChallengeKey(channel);
       const res = await api.requestSignupOtp({
         fullName: fullName.trim(),
         email: email.trim() || undefined,
@@ -384,6 +787,7 @@ export function AuthPage({
         channel,
       });
       setSignupChallenge(res);
+      setSignupChallengeKey(challengeKey);
       setSignupCooldown(res.resendAfterSeconds ?? 30);
       setSignupOtp('');
       setSignupStep('otp');
@@ -391,6 +795,7 @@ export function AuthPage({
         setNotice(`A new 6-digit code was sent to ${res.maskedDestination}.`);
       }
     } catch (err) {
+      setErrorCode(getApiErrorCode(err));
       setError(err instanceof Error ? err.message : "Couldn't send a verification code. Please try again.");
     } finally {
       setSubmitting(false);
@@ -403,16 +808,41 @@ export function AuthPage({
     if (submitting) return;
     clearFeedback();
 
+    const nextFieldErrors: Record<string, string> = {};
     if (fullName.trim().length < 2) {
-      setError('Please enter your full name.');
-      return;
+      nextFieldErrors.signupName = 'Please enter your full name (at least 2 characters).';
     }
-    if (!email.trim() && !phone.trim()) {
-      setError('Add an email address, a phone number, or both.');
-      return;
+    const trimmedEmail = email.trim();
+    const trimmedPhone = phone.trim();
+    if (!trimmedEmail && !trimmedPhone) {
+      nextFieldErrors.signupEmail = 'Add an email address or phone number.';
+      nextFieldErrors.signupPhone = 'Add a phone number or email address.';
+    } else {
+      if (trimmedEmail && !isValidEmail(trimmedEmail)) {
+        nextFieldErrors.signupEmail = 'Enter a valid email address.';
+      }
+      if (trimmedPhone && !isValidPhone(trimmedPhone)) {
+        nextFieldErrors.signupPhone = 'Enter 7 to 15 digits.';
+      }
     }
     if (signupPassword.length < 8) {
-      setError('Choose a password with at least 8 characters.');
+      nextFieldErrors.signupPassword = 'Use at least 8 characters.';
+    }
+
+    if (Object.keys(nextFieldErrors).length > 0) {
+      setFieldErrors(nextFieldErrors);
+      if (nextFieldErrors.signupName) focusField('signup-name');
+      else if (nextFieldErrors.signupEmail) focusField('signup-email');
+      else if (nextFieldErrors.signupPhone) focusField('signup-phone');
+      else if (nextFieldErrors.signupPassword) focusField('signup-password');
+      return;
+    }
+
+    const channel = selectedSignupChannel();
+    const nextKey = currentSignupChallengeKey(channel);
+    if (signupChallenge && signupChallengeKey === nextKey && signupCooldown > 0) {
+      setSignupStep('otp');
+      setNotice(`Enter the 6-digit code already sent to ${signupChallenge.maskedDestination}.`);
       return;
     }
 
@@ -426,7 +856,8 @@ export function AuthPage({
 
     const cleanCode = signupOtp.replace(/\D/g, '');
     if (cleanCode.length !== 6) {
-      setError('Enter all 6 digits of your verification code.');
+      setFieldErrors({ signupOtp: 'Enter all 6 digits of your verification code.' });
+      focusField('signup-otp-0');
       return;
     }
     if (!signupChallenge?.challengeId) {
@@ -449,6 +880,7 @@ export function AuthPage({
       });
       onAuthenticated(res.user, true);
     } catch (err) {
+      setErrorCode(getApiErrorCode(err));
       setError(err instanceof Error ? err.message : "Couldn't verify that code. Please try again.");
     } finally {
       setSubmitting(false);
@@ -479,6 +911,7 @@ export function AuthPage({
         );
       }
     } catch (err) {
+      setErrorCode(getApiErrorCode(err));
       setError(err instanceof Error ? err.message : "Couldn't send a reset code. Please try again.");
     } finally {
       setSubmitting(false);
@@ -491,8 +924,10 @@ export function AuthPage({
     if (submitting) return;
     clearFeedback();
 
-    if (!forgotIdentifier.trim()) {
-      setError('Enter the email address or phone number on your account.');
+    const idError = validateIdentifier(forgotIdentifier);
+    if (idError) {
+      setFieldErrors({ forgotIdentifier: idError });
+      focusField('forgot-identifier');
       return;
     }
     await sendForgotOtp(false);
@@ -505,7 +940,8 @@ export function AuthPage({
 
     const cleanCode = forgotOtp.replace(/\D/g, '');
     if (cleanCode.length !== 6) {
-      setError('Enter all 6 digits of your reset code.');
+      setFieldErrors({ forgotOtp: 'Enter all 6 digits of your reset code.' });
+      focusField('forgot-otp-0');
       return;
     }
     if (!forgotChallenge?.challengeId) {
@@ -524,6 +960,7 @@ export function AuthPage({
       setShowConfirmPassword(false);
       setForgotStep('reset');
     } catch (err) {
+      setErrorCode(getApiErrorCode(err));
       setError(err instanceof Error ? err.message : "Couldn't verify that code. Please try again.");
     } finally {
       setSubmitting(false);
@@ -535,12 +972,16 @@ export function AuthPage({
     if (submitting) return;
     clearFeedback();
 
+    const nextFieldErrors: Record<string, string> = {};
     if (newPassword.length < 8) {
-      setError('Choose a new password with at least 8 characters.');
-      return;
+      nextFieldErrors.resetPassword = 'Choose a new password with at least 8 characters.';
     }
-    if (newPassword !== confirmNewPassword) {
-      setError('Your passwords do not match. Please re-enter them.');
+    if (!confirmNewPassword || newPassword !== confirmNewPassword) {
+      nextFieldErrors.confirmNewPassword = 'Your passwords do not match. Please re-enter them.';
+    }
+    if (Object.keys(nextFieldErrors).length > 0) {
+      setFieldErrors(nextFieldErrors);
+      focusField(nextFieldErrors.resetPassword ? 'reset-password' : 'reset-password-confirm');
       return;
     }
     if (!resetToken) {
@@ -565,6 +1006,7 @@ export function AuthPage({
       setMode('login');
       setNotice(res.message || 'Your password has been updated. Sign in with your new password.');
     } catch (err) {
+      setErrorCode(getApiErrorCode(err));
       setError(err instanceof Error ? err.message : "Couldn't reset your password. Please try again.");
     } finally {
       setSubmitting(false);
@@ -602,6 +1044,7 @@ export function AuthPage({
   return (
     <div className="relative min-h-dvh w-full flex flex-col text-[var(--pg-text-primary)] overflow-x-clip">
       <SilverMistBackdrop />
+      <AmbientCursor />
 
       {/* Minimal Floating Top Bar */}
       <header className="relative z-20 px-4 sm:px-8 pt-4 sm:pt-6 flex items-center justify-between max-w-[1220px] w-full mx-auto">
@@ -626,86 +1069,22 @@ export function AuthPage({
             </p>
           </div>
 
-          {/* Layered Translucent Glass Verdict Preview Cards */}
-          <div className="relative space-y-3.5 max-w-[460px] pt-1" aria-hidden="true">
-            <div className="pg-glass pg-float-slow rounded-2xl p-4 flex items-center gap-3.5 transition-transform duration-300 hover:translate-x-1.5">
-              <div
-                className="flex h-10 w-10 items-center justify-center rounded-xl shrink-0"
-                style={{ backgroundColor: 'var(--pg-compliant-bg)', color: 'var(--pg-compliant)' }}
-              >
-                <CheckCircle2 className="h-5 w-5" />
-              </div>
-              <div className="min-w-0 flex-1">
-                <div className="flex items-center justify-between gap-2">
-                  <span
-                    className="text-[12.5px] font-semibold"
-                    style={{ color: 'var(--pg-compliant)' }}
-                  >
-                    Compliant
-                  </span>
-                  <span className="font-mono text-[11px] text-[var(--pg-text-muted)]">
-                    Travel · p. 2
-                  </span>
-                </div>
-                <p className="text-[14px] font-medium text-[var(--pg-text-primary)] truncate">
-                  Chicago hotel at $205/night is within standard tier.
-                </p>
-              </div>
-            </div>
-
-            <div className="pg-glass pg-float-slow-alt rounded-2xl p-4 flex items-center gap-3.5 ml-6 transition-transform duration-300 hover:translate-x-1.5">
-              <div
-                className="flex h-10 w-10 items-center justify-center rounded-xl shrink-0"
-                style={{ backgroundColor: 'var(--pg-approval-bg)', color: 'var(--pg-approval)' }}
-              >
-                <AlertTriangle className="h-5 w-5" />
-              </div>
-              <div className="min-w-0 flex-1">
-                <div className="flex items-center justify-between gap-2">
-                  <span
-                    className="text-[12.5px] font-semibold"
-                    style={{ color: 'var(--pg-approval)' }}
-                  >
-                    Requires Approval
-                  </span>
-                  <span className="font-mono text-[11px] text-[var(--pg-text-muted)]">
-                    Attendance · p. 1
-                  </span>
-                </div>
-                <p className="text-[14px] font-medium text-[var(--pg-text-primary)] truncate">
-                  Medical condonation at 68% needs Dean sign-off.
-                </p>
-              </div>
-            </div>
-
-            <div className="pg-glass rounded-2xl p-4 flex items-center gap-3.5 ml-2 transition-transform duration-300 hover:translate-x-1.5">
-              <div
-                className="flex h-10 w-10 items-center justify-center rounded-xl shrink-0"
-                style={{ backgroundColor: 'var(--pg-non-compliant-bg)', color: 'var(--pg-non-compliant)' }}
-              >
-                <XCircle className="h-5 w-5" />
-              </div>
-              <div className="min-w-0 flex-1">
-                <div className="flex items-center justify-between gap-2">
-                  <span
-                    className="text-[12.5px] font-semibold"
-                    style={{ color: 'var(--pg-non-compliant)' }}
-                  >
-                    Non-Compliant
-                  </span>
-                  <span className="font-mono text-[11px] text-[var(--pg-text-muted)]">
-                    Internships · p. 1
-                  </span>
-                </div>
-                <p className="text-[14px] font-medium text-[var(--pg-text-primary)] truncate">
-                  Full-time unpaid student internships aren&apos;t permitted.
-                </p>
-              </div>
-            </div>
+          {/* Layered Interactive Glass Verdict Preview Cards */}
+          <div className="relative space-y-3.5 max-w-[468px] pt-1" role="group" aria-label="Example policy verdicts">
+            {STATUS_PREVIEWS.map((item) => (
+              <StatusPreviewCard
+                key={item.id}
+                item={item}
+                expanded={expandedPreviewId === item.id}
+                onToggle={() =>
+                  setExpandedPreviewId((prev) => (prev === item.id ? null : item.id))
+                }
+              />
+            ))}
           </div>
 
           <div className="flex items-center gap-2.5 text-[13.5px] text-[var(--pg-text-secondary)]">
-            <ShieldCheck className="h-4.5 w-4.5 text-[var(--pg-accent)] shrink-0" aria-hidden="true" />
+            <ShieldCheck className="h-4.5 w-4.5 text-[var(--pg-champagne)] shrink-0" aria-hidden="true" />
             <span>10 company, job &amp; college policy PDFs ready the moment you sign in.</span>
           </div>
         </section>
@@ -722,7 +1101,10 @@ export function AuthPage({
             </p>
           </div>
 
-          <div className="pg-glass-panel pg-animate-result rounded-[28px] p-6 sm:p-8 space-y-6">
+          <div
+            onPointerMove={handleCardPointerMove}
+            className="pg-glass-panel pg-auth-panel-glow pg-animate-result rounded-[28px] p-6 sm:p-8 space-y-6"
+          >
             {/* Header Copy */}
             <div className="space-y-1.5">
               {mode === 'forgot' && (
@@ -822,7 +1204,19 @@ export function AuthPage({
                   style={{ color: 'var(--pg-non-compliant)' }}
                   aria-hidden="true"
                 />
-                <span>{error}</span>
+                <div className="space-y-1.5 min-w-0">
+                  <p className="leading-[1.45]">{error}</p>
+                  {errorCode === 'NO_USERS' && mode === 'login' && (
+                    <button
+                      type="button"
+                      onClick={() => switchMode('signup')}
+                      className="inline-flex items-center gap-1 text-[13px] font-semibold text-[var(--pg-champagne)] hover:underline cursor-pointer"
+                    >
+                      <span>Create account</span>
+                      <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+                    </button>
+                  )}
+                </div>
               </div>
             )}
 
@@ -836,10 +1230,10 @@ export function AuthPage({
                   >
                     Email or phone number
                   </label>
-                  <div className="relative">
-                    <span className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-[var(--pg-text-muted)]">
+                  <div className="group relative">
+                    <span className="pg-input-icon pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-[var(--pg-text-muted)]">
                       {inputKind === 'phone' ? (
-                        <Phone className="h-4 w-4 text-[var(--pg-accent)]" aria-hidden="true" />
+                        <Phone className="h-4 w-4 text-[var(--pg-champagne)]" aria-hidden="true" />
                       ) : (
                         <Mail className="h-4 w-4" aria-hidden="true" />
                       )}
@@ -849,15 +1243,36 @@ export function AuthPage({
                       name="identifier"
                       type="text"
                       autoComplete="username"
+                      data-invalid={fieldErrors.loginIdentifier ? 'true' : undefined}
+                      aria-invalid={Boolean(fieldErrors.loginIdentifier)}
+                      aria-describedby={fieldErrors.loginIdentifier ? 'login-identifier-error' : undefined}
                       value={identifier}
                       onChange={(e) => {
                         setIdentifier(e.target.value);
-                        if (error) setError(null);
+                        clearFieldError('loginIdentifier');
                       }}
                       placeholder="you@company.com or +91 98765 43210"
-                      className="w-full rounded-xl bg-[var(--pg-surface-input)] border border-[var(--pg-border-subtle)] pl-10 pr-4 py-3 text-[15px] text-[var(--pg-text-primary)] placeholder:text-[var(--pg-text-muted)] focus:outline-none focus:border-[var(--pg-accent)] transition-colors"
+                      className={`pg-auth-input w-full rounded-xl bg-[var(--pg-surface-input)] border border-[var(--pg-border-subtle)] pl-10 py-3 text-[15px] text-[var(--pg-text-primary)] placeholder:text-[var(--pg-text-muted)] ${
+                        inputKind !== 'idle' ? 'pr-16' : 'pr-4'
+                      }`}
                     />
+                    {inputKind !== 'idle' && (
+                      <span
+                        aria-hidden="true"
+                        className="pointer-events-none absolute right-3.5 top-1/2 -translate-y-1/2 text-[11px] font-medium tracking-[0.02em] text-[var(--pg-champagne)]/80"
+                      >
+                        {inputKind === 'phone' ? 'Phone' : 'Email'}
+                      </span>
+                    )}
                   </div>
+                  {fieldErrors.loginIdentifier && (
+                    <p
+                      id="login-identifier-error"
+                      className="pg-field-error text-[12px] font-medium text-[var(--pg-non-compliant)]"
+                    >
+                      {fieldErrors.loginIdentifier}
+                    </p>
+                  )}
                 </div>
 
                 <div className="space-y-1.5">
@@ -876,9 +1291,9 @@ export function AuthPage({
                       Forgot password?
                     </button>
                   </div>
-                  <div className="relative">
+                  <div className="group relative">
                     <Lock
-                      className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-[var(--pg-text-muted)]"
+                      className="pg-input-icon pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-[var(--pg-text-muted)]"
                       aria-hidden="true"
                     />
                     <input
@@ -886,39 +1301,42 @@ export function AuthPage({
                       name="password"
                       type={showPassword ? 'text' : 'password'}
                       autoComplete="current-password"
+                      data-invalid={fieldErrors.loginPassword ? 'true' : undefined}
+                      aria-invalid={Boolean(fieldErrors.loginPassword)}
+                      aria-describedby={fieldErrors.loginPassword ? 'login-password-error' : undefined}
                       value={loginPassword}
                       onChange={(e) => {
                         setLoginPassword(e.target.value);
-                        if (error) setError(null);
+                        clearFieldError('loginPassword');
                       }}
                       placeholder="Enter your password"
-                      className="w-full rounded-xl bg-[var(--pg-surface-input)] border border-[var(--pg-border-subtle)] pl-10 pr-11 py-3 text-[15px] text-[var(--pg-text-primary)] placeholder:text-[var(--pg-text-muted)] focus:outline-none focus:border-[var(--pg-accent)] transition-colors"
+                      className="pg-auth-input w-full rounded-xl bg-[var(--pg-surface-input)] border border-[var(--pg-border-subtle)] pl-10 pr-11 py-3 text-[15px] text-[var(--pg-text-primary)] placeholder:text-[var(--pg-text-muted)]"
                     />
-                    <button
-                      type="button"
-                      onClick={() => setShowPassword((v) => !v)}
-                      aria-label={showPassword ? 'Hide password' : 'Show password'}
-                      className="absolute right-2.5 top-1/2 -translate-y-1/2 inline-flex h-8 w-8 items-center justify-center rounded-lg text-[var(--pg-text-muted)] hover:text-[var(--pg-text-primary)] cursor-pointer"
-                    >
-                      {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-                    </button>
+                    <PasswordEyeToggle
+                      visible={showPassword}
+                      onToggle={() => setShowPassword((v) => !v)}
+                    />
                   </div>
+                  {fieldErrors.loginPassword && (
+                    <p
+                      id="login-password-error"
+                      className="pg-field-error text-[12px] font-medium text-[var(--pg-non-compliant)]"
+                    >
+                      {fieldErrors.loginPassword}
+                    </p>
+                  )}
                 </div>
 
-                <label className="flex items-center gap-2.5 text-[13.5px] text-[var(--pg-text-secondary)] cursor-pointer select-none pt-0.5">
-                  <input
-                    type="checkbox"
-                    checked={rememberMe}
-                    onChange={(e) => setRememberMe(e.target.checked)}
-                    className="h-4 w-4 rounded accent-[var(--pg-accent)] cursor-pointer"
-                  />
-                  <span>Keep me signed in for 30 days</span>
-                </label>
+                <TactileCheckbox
+                  checked={rememberMe}
+                  onChange={setRememberMe}
+                  label="Keep me signed in for 30 days"
+                />
 
-                <button
+                <MagneticButton
                   type="submit"
                   disabled={submitting}
-                  className="pg-btn pg-btn-accent pg-tap-ring w-full inline-flex items-center justify-center gap-2 rounded-xl px-5 py-3.5 min-h-[48px] text-[15px] font-semibold cursor-pointer disabled:opacity-70"
+                  className="w-full inline-flex items-center justify-center rounded-xl px-5 py-3.5 min-h-[48px] text-[15px] font-semibold cursor-pointer disabled:opacity-70"
                 >
                   {submitting ? (
                     <>
@@ -931,7 +1349,7 @@ export function AuthPage({
                       <ArrowRight className="h-4 w-4" aria-hidden="true" />
                     </>
                   )}
-                </button>
+                </MagneticButton>
               </form>
             )}
 
@@ -945,9 +1363,9 @@ export function AuthPage({
                   >
                     Full name
                   </label>
-                  <div className="relative">
+                  <div className="group relative">
                     <User
-                      className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-[var(--pg-text-muted)]"
+                      className="pg-input-icon pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-[var(--pg-text-muted)]"
                       aria-hidden="true"
                     />
                     <input
@@ -955,15 +1373,26 @@ export function AuthPage({
                       name="fullName"
                       type="text"
                       autoComplete="name"
+                      data-invalid={fieldErrors.signupName ? 'true' : undefined}
+                      aria-invalid={Boolean(fieldErrors.signupName)}
+                      aria-describedby={fieldErrors.signupName ? 'signup-name-error' : undefined}
                       value={fullName}
                       onChange={(e) => {
                         setFullName(e.target.value);
-                        if (error) setError(null);
+                        clearFieldError('signupName');
                       }}
                       placeholder="e.g. Maya Sharma"
-                      className="w-full rounded-xl bg-[var(--pg-surface-input)] border border-[var(--pg-border-subtle)] pl-10 pr-4 py-2.5 text-[15px] text-[var(--pg-text-primary)] placeholder:text-[var(--pg-text-muted)] focus:outline-none focus:border-[var(--pg-accent)] transition-colors"
+                      className="pg-auth-input w-full rounded-xl bg-[var(--pg-surface-input)] border border-[var(--pg-border-subtle)] pl-10 pr-4 py-2.5 text-[15px] text-[var(--pg-text-primary)] placeholder:text-[var(--pg-text-muted)]"
                     />
                   </div>
+                  {fieldErrors.signupName && (
+                    <p
+                      id="signup-name-error"
+                      className="pg-field-error text-[12px] font-medium text-[var(--pg-non-compliant)]"
+                    >
+                      {fieldErrors.signupName}
+                    </p>
+                  )}
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
@@ -974,9 +1403,9 @@ export function AuthPage({
                     >
                       Email address
                     </label>
-                    <div className="relative">
+                    <div className="group relative">
                       <Mail
-                        className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-[var(--pg-text-muted)]"
+                        className="pg-input-icon pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-[var(--pg-text-muted)]"
                         aria-hidden="true"
                       />
                       <input
@@ -984,15 +1413,27 @@ export function AuthPage({
                         name="email"
                         type="email"
                         autoComplete="email"
+                        data-invalid={fieldErrors.signupEmail ? 'true' : undefined}
+                        aria-invalid={Boolean(fieldErrors.signupEmail)}
+                        aria-describedby={fieldErrors.signupEmail ? 'signup-email-error' : undefined}
                         value={email}
                         onChange={(e) => {
                           setEmail(e.target.value);
-                          if (error) setError(null);
+                          clearFieldError('signupEmail');
+                          clearFieldError('signupPhone');
                         }}
                         placeholder="you@work.com"
-                        className="w-full rounded-xl bg-[var(--pg-surface-input)] border border-[var(--pg-border-subtle)] pl-9 pr-3 py-2.5 text-[14.5px] text-[var(--pg-text-primary)] placeholder:text-[var(--pg-text-muted)] focus:outline-none focus:border-[var(--pg-accent)] transition-colors"
+                        className="pg-auth-input w-full rounded-xl bg-[var(--pg-surface-input)] border border-[var(--pg-border-subtle)] pl-9 pr-3 py-2.5 text-[14.5px] text-[var(--pg-text-primary)] placeholder:text-[var(--pg-text-muted)]"
                       />
                     </div>
+                    {fieldErrors.signupEmail && (
+                      <p
+                        id="signup-email-error"
+                        className="pg-field-error text-[12px] font-medium text-[var(--pg-non-compliant)]"
+                      >
+                        {fieldErrors.signupEmail}
+                      </p>
+                    )}
                   </div>
 
                   <div className="space-y-1.5">
@@ -1002,9 +1443,9 @@ export function AuthPage({
                     >
                       Phone number
                     </label>
-                    <div className="relative">
+                    <div className="group relative">
                       <Phone
-                        className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-[var(--pg-text-muted)]"
+                        className="pg-input-icon pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-[var(--pg-text-muted)]"
                         aria-hidden="true"
                       />
                       <input
@@ -1012,15 +1453,27 @@ export function AuthPage({
                         name="phone"
                         type="tel"
                         autoComplete="tel"
+                        data-invalid={fieldErrors.signupPhone ? 'true' : undefined}
+                        aria-invalid={Boolean(fieldErrors.signupPhone)}
+                        aria-describedby={fieldErrors.signupPhone ? 'signup-phone-error' : undefined}
                         value={phone}
                         onChange={(e) => {
                           setPhone(e.target.value);
-                          if (error) setError(null);
+                          clearFieldError('signupPhone');
+                          clearFieldError('signupEmail');
                         }}
                         placeholder="+91 98765 43210"
-                        className="w-full rounded-xl bg-[var(--pg-surface-input)] border border-[var(--pg-border-subtle)] pl-9 pr-3 py-2.5 text-[14.5px] text-[var(--pg-text-primary)] placeholder:text-[var(--pg-text-muted)] focus:outline-none focus:border-[var(--pg-accent)] transition-colors"
+                        className="pg-auth-input w-full rounded-xl bg-[var(--pg-surface-input)] border border-[var(--pg-border-subtle)] pl-9 pr-3 py-2.5 text-[14.5px] text-[var(--pg-text-primary)] placeholder:text-[var(--pg-text-muted)]"
                       />
                     </div>
+                    {fieldErrors.signupPhone && (
+                      <p
+                        id="signup-phone-error"
+                        className="pg-field-error text-[12px] font-medium text-[var(--pg-non-compliant)]"
+                      >
+                        {fieldErrors.signupPhone}
+                      </p>
+                    )}
                   </div>
                 </div>
                 <p className="text-[12px] text-[var(--pg-text-muted)] -mt-2">
@@ -1068,9 +1521,9 @@ export function AuthPage({
                   >
                     Team or college <span className="font-normal text-[var(--pg-text-muted)]">(optional)</span>
                   </label>
-                  <div className="relative">
+                  <div className="group relative">
                     <Building2
-                      className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-[var(--pg-text-muted)]"
+                      className="pg-input-icon pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-[var(--pg-text-muted)]"
                       aria-hidden="true"
                     />
                     <input
@@ -1081,7 +1534,7 @@ export function AuthPage({
                       value={organization}
                       onChange={(e) => setOrganization(e.target.value)}
                       placeholder="e.g. Product Team or CS Department"
-                      className="w-full rounded-xl bg-[var(--pg-surface-input)] border border-[var(--pg-border-subtle)] pl-10 pr-4 py-2.5 text-[14.5px] text-[var(--pg-text-primary)] placeholder:text-[var(--pg-text-muted)] focus:outline-none focus:border-[var(--pg-accent)] transition-colors"
+                      className="pg-auth-input w-full rounded-xl bg-[var(--pg-surface-input)] border border-[var(--pg-border-subtle)] pl-10 pr-4 py-2.5 text-[14.5px] text-[var(--pg-text-primary)] placeholder:text-[var(--pg-text-muted)]"
                     />
                   </div>
                 </div>
@@ -1093,9 +1546,9 @@ export function AuthPage({
                   >
                     Create password
                   </label>
-                  <div className="relative">
+                  <div className="group relative">
                     <Lock
-                      className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-[var(--pg-text-muted)]"
+                      className="pg-input-icon pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-[var(--pg-text-muted)]"
                       aria-hidden="true"
                     />
                     <input
@@ -1103,23 +1556,30 @@ export function AuthPage({
                       name="new-password"
                       type={showPassword ? 'text' : 'password'}
                       autoComplete="new-password"
+                      data-invalid={fieldErrors.signupPassword ? 'true' : undefined}
+                      aria-invalid={Boolean(fieldErrors.signupPassword)}
+                      aria-describedby={fieldErrors.signupPassword ? 'signup-password-error' : undefined}
                       value={signupPassword}
                       onChange={(e) => {
                         setSignupPassword(e.target.value);
-                        if (error) setError(null);
+                        clearFieldError('signupPassword');
                       }}
                       placeholder="At least 8 characters"
-                      className="w-full rounded-xl bg-[var(--pg-surface-input)] border border-[var(--pg-border-subtle)] pl-10 pr-11 py-2.5 text-[15px] text-[var(--pg-text-primary)] placeholder:text-[var(--pg-text-muted)] focus:outline-none focus:border-[var(--pg-accent)] transition-colors"
+                      className="pg-auth-input w-full rounded-xl bg-[var(--pg-surface-input)] border border-[var(--pg-border-subtle)] pl-10 pr-11 py-2.5 text-[15px] text-[var(--pg-text-primary)] placeholder:text-[var(--pg-text-muted)]"
                     />
-                    <button
-                      type="button"
-                      onClick={() => setShowPassword((v) => !v)}
-                      aria-label={showPassword ? 'Hide password' : 'Show password'}
-                      className="absolute right-2.5 top-1/2 -translate-y-1/2 inline-flex h-8 w-8 items-center justify-center rounded-lg text-[var(--pg-text-muted)] hover:text-[var(--pg-text-primary)] cursor-pointer"
-                    >
-                      {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-                    </button>
+                    <PasswordEyeToggle
+                      visible={showPassword}
+                      onToggle={() => setShowPassword((v) => !v)}
+                    />
                   </div>
+                  {fieldErrors.signupPassword && (
+                    <p
+                      id="signup-password-error"
+                      className="pg-field-error text-[12px] font-medium text-[var(--pg-non-compliant)]"
+                    >
+                      {fieldErrors.signupPassword}
+                    </p>
+                  )}
 
                   {signupPassword.length > 0 && (
                     <div className="space-y-1 pt-1">
@@ -1142,20 +1602,16 @@ export function AuthPage({
                   )}
                 </div>
 
-                <label className="flex items-center gap-2.5 text-[13.5px] text-[var(--pg-text-secondary)] cursor-pointer select-none">
-                  <input
-                    type="checkbox"
-                    checked={rememberMe}
-                    onChange={(e) => setRememberMe(e.target.checked)}
-                    className="h-4 w-4 rounded accent-[var(--pg-accent)] cursor-pointer"
-                  />
-                  <span>Keep me signed in on this device</span>
-                </label>
+                <TactileCheckbox
+                  checked={rememberMe}
+                  onChange={setRememberMe}
+                  label="Keep me signed in on this device"
+                />
 
-                <button
+                <MagneticButton
                   type="submit"
                   disabled={submitting}
-                  className="pg-btn pg-btn-accent pg-tap-ring w-full inline-flex items-center justify-center gap-2 rounded-xl px-5 py-3.5 min-h-[48px] text-[15px] font-semibold cursor-pointer disabled:opacity-70"
+                  className="w-full inline-flex items-center justify-center rounded-xl px-5 py-3.5 min-h-[48px] text-[15px] font-semibold cursor-pointer disabled:opacity-70"
                 >
                   {submitting ? (
                     <>
@@ -1168,7 +1624,7 @@ export function AuthPage({
                       <ArrowRight className="h-4 w-4" aria-hidden="true" />
                     </>
                   )}
-                </button>
+                </MagneticButton>
               </form>
             )}
 
@@ -1229,18 +1685,23 @@ export function AuthPage({
                     autoFocus
                     onChange={(next) => {
                       setSignupOtp(next);
-                      if (error) setError(null);
+                      clearFieldError('signupOtp');
                     }}
                   />
+                  {fieldErrors.signupOtp && (
+                    <p className="pg-field-error text-[12px] font-medium text-[var(--pg-non-compliant)]">
+                      {fieldErrors.signupOtp}
+                    </p>
+                  )}
                   <p className="text-[12px] text-[var(--pg-text-muted)]">
                     Code expires in 10 minutes.
                   </p>
                 </div>
 
-                <button
+                <MagneticButton
                   type="submit"
                   disabled={submitting || signupOtp.replace(/\D/g, '').length !== 6}
-                  className="pg-btn pg-btn-accent pg-tap-ring w-full inline-flex items-center justify-center gap-2 rounded-xl px-5 py-3.5 min-h-[48px] text-[15px] font-semibold cursor-pointer disabled:opacity-70"
+                  className="w-full inline-flex items-center justify-center rounded-xl px-5 py-3.5 min-h-[48px] text-[15px] font-semibold cursor-pointer disabled:opacity-70"
                 >
                   {submitting ? (
                     <>
@@ -1253,7 +1714,7 @@ export function AuthPage({
                       <span>Verify &amp; create account</span>
                     </>
                   )}
-                </button>
+                </MagneticButton>
 
                 <div className="flex items-center justify-between gap-2 text-[13px] pt-0.5">
                   <span className="text-[var(--pg-text-muted)]">Didn&apos;t receive it?</span>
@@ -1286,10 +1747,10 @@ export function AuthPage({
                   >
                     Email or phone number
                   </label>
-                  <div className="relative">
-                    <span className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-[var(--pg-text-muted)]">
+                  <div className="group relative">
+                    <span className="pg-input-icon pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-[var(--pg-text-muted)]">
                       {forgotInputKind === 'phone' ? (
-                        <Phone className="h-4 w-4 text-[var(--pg-accent)]" aria-hidden="true" />
+                        <Phone className="h-4 w-4 text-[var(--pg-champagne)]" aria-hidden="true" />
                       ) : (
                         <Mail className="h-4 w-4" aria-hidden="true" />
                       )}
@@ -1300,21 +1761,42 @@ export function AuthPage({
                       type="text"
                       autoComplete="username"
                       autoFocus
+                      data-invalid={fieldErrors.forgotIdentifier ? 'true' : undefined}
+                      aria-invalid={Boolean(fieldErrors.forgotIdentifier)}
+                      aria-describedby={fieldErrors.forgotIdentifier ? 'forgot-identifier-error' : undefined}
                       value={forgotIdentifier}
                       onChange={(e) => {
                         setForgotIdentifier(e.target.value);
-                        if (error) setError(null);
+                        clearFieldError('forgotIdentifier');
                       }}
                       placeholder="you@company.com or +91 98765 43210"
-                      className="w-full rounded-xl bg-[var(--pg-surface-input)] border border-[var(--pg-border-subtle)] pl-10 pr-4 py-3 text-[15px] text-[var(--pg-text-primary)] placeholder:text-[var(--pg-text-muted)] focus:outline-none focus:border-[var(--pg-accent)] transition-colors"
+                      className={`pg-auth-input w-full rounded-xl bg-[var(--pg-surface-input)] border border-[var(--pg-border-subtle)] pl-10 py-3 text-[15px] text-[var(--pg-text-primary)] placeholder:text-[var(--pg-text-muted)] ${
+                        forgotInputKind !== 'idle' ? 'pr-16' : 'pr-4'
+                      }`}
                     />
+                    {forgotInputKind !== 'idle' && (
+                      <span
+                        aria-hidden="true"
+                        className="pointer-events-none absolute right-3.5 top-1/2 -translate-y-1/2 text-[11px] font-medium tracking-[0.02em] text-[var(--pg-champagne)]/80"
+                      >
+                        {forgotInputKind === 'phone' ? 'Phone' : 'Email'}
+                      </span>
+                    )}
                   </div>
+                  {fieldErrors.forgotIdentifier && (
+                    <p
+                      id="forgot-identifier-error"
+                      className="pg-field-error text-[12px] font-medium text-[var(--pg-non-compliant)]"
+                    >
+                      {fieldErrors.forgotIdentifier}
+                    </p>
+                  )}
                 </div>
 
-                <button
+                <MagneticButton
                   type="submit"
                   disabled={submitting}
-                  className="pg-btn pg-btn-accent pg-tap-ring w-full inline-flex items-center justify-center gap-2 rounded-xl px-5 py-3.5 min-h-[48px] text-[15px] font-semibold cursor-pointer disabled:opacity-70"
+                  className="w-full inline-flex items-center justify-center rounded-xl px-5 py-3.5 min-h-[48px] text-[15px] font-semibold cursor-pointer disabled:opacity-70"
                 >
                   {submitting ? (
                     <>
@@ -1327,7 +1809,7 @@ export function AuthPage({
                       <span>Send reset code</span>
                     </>
                   )}
-                </button>
+                </MagneticButton>
               </form>
             )}
 
@@ -1388,18 +1870,23 @@ export function AuthPage({
                     autoFocus
                     onChange={(next) => {
                       setForgotOtp(next);
-                      if (error) setError(null);
+                      clearFieldError('forgotOtp');
                     }}
                   />
+                  {fieldErrors.forgotOtp && (
+                    <p className="pg-field-error text-[12px] font-medium text-[var(--pg-non-compliant)]">
+                      {fieldErrors.forgotOtp}
+                    </p>
+                  )}
                   <p className="text-[12px] text-[var(--pg-text-muted)]">
                     Code expires in 10 minutes.
                   </p>
                 </div>
 
-                <button
+                <MagneticButton
                   type="submit"
                   disabled={submitting || forgotOtp.replace(/\D/g, '').length !== 6}
-                  className="pg-btn pg-btn-accent pg-tap-ring w-full inline-flex items-center justify-center gap-2 rounded-xl px-5 py-3.5 min-h-[48px] text-[15px] font-semibold cursor-pointer disabled:opacity-70"
+                  className="w-full inline-flex items-center justify-center rounded-xl px-5 py-3.5 min-h-[48px] text-[15px] font-semibold cursor-pointer disabled:opacity-70"
                 >
                   {submitting ? (
                     <>
@@ -1412,7 +1899,7 @@ export function AuthPage({
                       <ArrowRight className="h-4 w-4" aria-hidden="true" />
                     </>
                   )}
-                </button>
+                </MagneticButton>
 
                 <div className="flex items-center justify-between gap-2 text-[13px] pt-0.5">
                   <span className="text-[var(--pg-text-muted)]">Didn&apos;t receive it?</span>
@@ -1445,9 +1932,9 @@ export function AuthPage({
                   >
                     New password
                   </label>
-                  <div className="relative">
+                  <div className="group relative">
                     <Lock
-                      className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-[var(--pg-text-muted)]"
+                      className="pg-input-icon pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-[var(--pg-text-muted)]"
                       aria-hidden="true"
                     />
                     <input
@@ -1456,23 +1943,30 @@ export function AuthPage({
                       type={showPassword ? 'text' : 'password'}
                       autoComplete="new-password"
                       autoFocus
+                      data-invalid={fieldErrors.resetPassword ? 'true' : undefined}
+                      aria-invalid={Boolean(fieldErrors.resetPassword)}
+                      aria-describedby={fieldErrors.resetPassword ? 'reset-password-error' : undefined}
                       value={newPassword}
                       onChange={(e) => {
                         setNewPassword(e.target.value);
-                        if (error) setError(null);
+                        clearFieldError('resetPassword');
                       }}
                       placeholder="At least 8 characters"
-                      className="w-full rounded-xl bg-[var(--pg-surface-input)] border border-[var(--pg-border-subtle)] pl-10 pr-11 py-3 text-[15px] text-[var(--pg-text-primary)] placeholder:text-[var(--pg-text-muted)] focus:outline-none focus:border-[var(--pg-accent)] transition-colors"
+                      className="pg-auth-input w-full rounded-xl bg-[var(--pg-surface-input)] border border-[var(--pg-border-subtle)] pl-10 pr-11 py-3 text-[15px] text-[var(--pg-text-primary)] placeholder:text-[var(--pg-text-muted)]"
                     />
-                    <button
-                      type="button"
-                      onClick={() => setShowPassword((v) => !v)}
-                      aria-label={showPassword ? 'Hide password' : 'Show password'}
-                      className="absolute right-2.5 top-1/2 -translate-y-1/2 inline-flex h-8 w-8 items-center justify-center rounded-lg text-[var(--pg-text-muted)] hover:text-[var(--pg-text-primary)] cursor-pointer"
-                    >
-                      {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-                    </button>
+                    <PasswordEyeToggle
+                      visible={showPassword}
+                      onToggle={() => setShowPassword((v) => !v)}
+                    />
                   </div>
+                  {fieldErrors.resetPassword && (
+                    <p
+                      id="reset-password-error"
+                      className="pg-field-error text-[12px] font-medium text-[var(--pg-non-compliant)]"
+                    >
+                      {fieldErrors.resetPassword}
+                    </p>
+                  )}
 
                   {newPassword.length > 0 && (
                     <div className="space-y-1 pt-1">
@@ -1504,9 +1998,9 @@ export function AuthPage({
                   >
                     Confirm new password
                   </label>
-                  <div className="relative">
+                  <div className="group relative">
                     <Lock
-                      className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-[var(--pg-text-muted)]"
+                      className="pg-input-icon pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-[var(--pg-text-muted)]"
                       aria-hidden="true"
                     />
                     <input
@@ -1514,33 +2008,36 @@ export function AuthPage({
                       name="confirmNewPassword"
                       type={showConfirmPassword ? 'text' : 'password'}
                       autoComplete="new-password"
+                      data-invalid={fieldErrors.confirmNewPassword ? 'true' : undefined}
+                      aria-invalid={Boolean(fieldErrors.confirmNewPassword)}
+                      aria-describedby={fieldErrors.confirmNewPassword ? 'reset-password-confirm-error' : undefined}
                       value={confirmNewPassword}
                       onChange={(e) => {
                         setConfirmNewPassword(e.target.value);
-                        if (error) setError(null);
+                        clearFieldError('confirmNewPassword');
                       }}
                       placeholder="Re-enter your new password"
-                      className="w-full rounded-xl bg-[var(--pg-surface-input)] border border-[var(--pg-border-subtle)] pl-10 pr-11 py-3 text-[15px] text-[var(--pg-text-primary)] placeholder:text-[var(--pg-text-muted)] focus:outline-none focus:border-[var(--pg-accent)] transition-colors"
+                      className="pg-auth-input w-full rounded-xl bg-[var(--pg-surface-input)] border border-[var(--pg-border-subtle)] pl-10 pr-11 py-3 text-[15px] text-[var(--pg-text-primary)] placeholder:text-[var(--pg-text-muted)]"
                     />
-                    <button
-                      type="button"
-                      onClick={() => setShowConfirmPassword((v) => !v)}
-                      aria-label={showConfirmPassword ? 'Hide password' : 'Show password'}
-                      className="absolute right-2.5 top-1/2 -translate-y-1/2 inline-flex h-8 w-8 items-center justify-center rounded-lg text-[var(--pg-text-muted)] hover:text-[var(--pg-text-primary)] cursor-pointer"
-                    >
-                      {showConfirmPassword ? (
-                        <EyeOff className="h-4 w-4" />
-                      ) : (
-                        <Eye className="h-4 w-4" />
-                      )}
-                    </button>
+                    <PasswordEyeToggle
+                      visible={showConfirmPassword}
+                      onToggle={() => setShowConfirmPassword((v) => !v)}
+                    />
                   </div>
+                  {fieldErrors.confirmNewPassword && (
+                    <p
+                      id="reset-password-confirm-error"
+                      className="pg-field-error text-[12px] font-medium text-[var(--pg-non-compliant)]"
+                    >
+                      {fieldErrors.confirmNewPassword}
+                    </p>
+                  )}
                 </div>
 
-                <button
+                <MagneticButton
                   type="submit"
                   disabled={submitting}
-                  className="pg-btn pg-btn-accent pg-tap-ring w-full inline-flex items-center justify-center gap-2 rounded-xl px-5 py-3.5 min-h-[48px] text-[15px] font-semibold cursor-pointer disabled:opacity-70"
+                  className="w-full inline-flex items-center justify-center rounded-xl px-5 py-3.5 min-h-[48px] text-[15px] font-semibold cursor-pointer disabled:opacity-70"
                 >
                   {submitting ? (
                     <>
@@ -1553,7 +2050,7 @@ export function AuthPage({
                       <span>Reset password</span>
                     </>
                   )}
-                </button>
+                </MagneticButton>
               </form>
             )}
 

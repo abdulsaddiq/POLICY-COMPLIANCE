@@ -51,18 +51,40 @@ function authFetch(input: string, init: RequestInit = {}): Promise<Response> {
     ...init,
     credentials: 'include',
     headers,
+  }).catch(() => {
+    throw new Error('Could not reach the server. Please check your connection and try again.');
   });
 }
 
 async function parseJsonResponse<T>(res: Response, skipAuthRedirect = false): Promise<T> {
   const contentType = res.headers.get('content-type') || '';
-  const data = contentType.includes('application/json') ? await res.json() : { error: await res.text() };
+  let data: Record<string, unknown> | null = null;
+  if (contentType.includes('application/json')) {
+    data = (await res.json().catch(() => null)) as Record<string, unknown> | null;
+  } else {
+    const rawText = await res.text().catch(() => '');
+    const trimmed = rawText.trim();
+    const looksLikeHtml = trimmed.startsWith('<!') || trimmed.startsWith('<html') || /<\/\w+>/.test(trimmed);
+    data = looksLikeHtml || !trimmed ? null : { error: trimmed.slice(0, 220) };
+  }
   if (!res.ok) {
     if (res.status === 401 && !skipAuthRedirect) {
       inMemoryToken = null;
       onUnauthorizedHandler?.();
     }
-    throw new Error((data && typeof data.error === 'string' && data.error) || `Request failed (${res.status}).`);
+    const serverMsg = data && typeof data.error === 'string' && data.error.trim() ? data.error.trim() : null;
+    const err = new Error(
+      serverMsg ||
+        (res.status >= 500
+          ? 'The server is temporarily unavailable. Please try again in a moment.'
+          : `Request could not be completed (${res.status}). Please try again.`)
+    ) as Error & { code?: string; status?: number };
+    if (data && typeof data.code === 'string') err.code = data.code;
+    err.status = res.status;
+    throw err;
+  }
+  if (data === null) {
+    throw new Error('Received an unexpected response from the server. Please refresh and try again.');
   }
   return data as T;
 }

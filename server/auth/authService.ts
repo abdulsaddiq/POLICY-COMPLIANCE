@@ -17,7 +17,7 @@ export function normalizeEmail(raw: unknown): string | null {
 export function normalizePhone(raw: unknown): string | null {
   if (typeof raw !== 'string') return null;
   const trimmed = raw.trim();
-  if (!trimmed) return null;
+  if (!trimmed || /[a-zA-Z]/.test(trimmed)) return null;
   const hasPlus = trimmed.startsWith('+');
   const digits = trimmed.replace(/\D/g, '');
   if (digits.length < 7 || digits.length > 15) return null;

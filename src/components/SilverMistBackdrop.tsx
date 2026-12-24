@@ -2,8 +2,8 @@ import React from 'react';
 import silvermistBackdrop from '../assets/images/silvermist_backdrop_1798053846051.jpg';
 
 /**
- * Shared SilverMist ambient backdrop combining charcoal slate #343943
- * with a restrained liquid-silver silk wave image and soft contrast scrim.
+ * Shared midnight-navy / slate-teal atmospheric backdrop with soft silk texture
+ * and restrained warm champagne-gold ambient depth.
  */
 export function SilverMistBackdrop() {
   return (

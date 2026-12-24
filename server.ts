@@ -266,7 +266,13 @@ async function bootstrap() {
   app.get('/api/auth/me', (req: AuthenticatedRequest, res: Response) => {
     const hasUsers = db.countUsers() > 0;
     if (resolveAuth(req) && req.authUser) {
-      indexer.ensureUserDefaultSamples(req.authUser.id, false);
+      try {
+        indexer.ensureUserDefaultSamples(req.authUser.id, false);
+      } catch (err) {
+        db.log('warn', 'auth', `Could not ensure default samples on session restore for ${req.authUser.id}`, {
+          error: err instanceof Error ? err.message : String(err),
+        });
+      }
       res.json({ user: toPublicUser(req.authUser), hasUsers });
       return;
     }
@@ -788,6 +794,14 @@ async function bootstrap() {
       return;
     }
 
+    if (db.countUsers() === 0) {
+      res.status(401).json({
+        error: 'No accounts exist in this workspace yet. Create an account first to sign in.',
+        code: 'NO_USERS',
+      });
+      return;
+    }
+
     const user =
       parsed.type === 'email'
         ? db.getUserByEmail(parsed.value)
@@ -800,7 +814,13 @@ async function bootstrap() {
 
     loginLimiter.reset(key);
     db.updateUserLastLogin(user.id);
-    indexer.ensureUserDefaultSamples(user.id, false);
+    try {
+      indexer.ensureUserDefaultSamples(user.id, false);
+    } catch (err) {
+      db.log('warn', 'auth', `Could not ensure default samples on sign in for ${user.id}`, {
+        error: err instanceof Error ? err.message : String(err),
+      });
+    }
     const refreshed = db.getUserById(user.id) ?? user;
     const rememberMe = req.body?.rememberMe !== false;
     const token = issueSession(req, res, refreshed, rememberMe);
